@@ -987,7 +987,15 @@ contract DotnsPopController is
             if (refilling) return true;
             _releasePopRulesSlot(deps, labelhash);
         } else if (activeHead != address(0) && activeHead != claimant) {
-            _syncPopRulesToHead(deps, labelhash, activeHead);
+            // A name registered while it had a queue, through a grant or after the PopRules slot
+            // lapsed, can no longer be claimed, so the queue ends instead of passing it on.
+            bytes32 node = LabelUtils.namehashUnder(_tldNodeOf(deps), labelhash);
+            if (_registrarOf(deps).exists(uint256(node))) {
+                _clearQueue(deps, labelhash);
+                emit ReservationsEvicted(labelhash);
+            } else {
+                _syncPopRulesToHead(deps, labelhash, activeHead);
+            }
         }
     }
 

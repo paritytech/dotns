@@ -2123,6 +2123,75 @@ contract DotnsPopControllerTests is BaseDotns {
         assertEq(tail, 2);
     }
 
+    function test_advanceExpiredHead_ends_queue_when_a_grant_registered_the_name() public {
+        string memory stem = "longnamebob";
+        uint64 duration = dotnsPopController.reservationDuration();
+        _grantPersonhood(ed);
+        _grantPersonhood(tiago);
+
+        _reservePop(ed, DEVICE_LABEL_A, _validChatKey(0x01), stem);
+        vm.warp(block.timestamp + uint256(duration) / 2);
+        _reservePop(tiago, DEVICE_LABEL_B, _validChatKey(0x02), stem);
+
+        _grantName(stem, leonardo);
+        IDotnsRegistrarController.Registration memory registration =
+            IDotnsRegistrarController.Registration({
+                label: stem,
+                owner: leonardo,
+                secret: keccak256("granted"),
+                reserved: true,
+                maxPrice: type(uint256).max,
+                pricingVersion: popRules.pricingVersion()
+            });
+        _commitRegistrationAndWaitMinimumAge(registration);
+        vm.prank(leonardo);
+        dotnsRegistrarController.registerReserved(registration);
+
+        vm.warp(block.timestamp + uint256(duration) / 2 + 1);
+        _assertQueueEndsOnExpiry(stem);
+    }
+
+    function test_advanceExpiredHead_ends_queue_when_name_was_registered_after_its_slot_lapsed()
+        public
+    {
+        string memory stem = "longnamebob";
+        uint64 maxDuration = dotnsPopController.MAX_RESERVATION_DURATION();
+        _mockCallerIsRoot(true);
+        dotnsPopController.setReservationDuration(maxDuration);
+        _mockCallerIsRoot(false);
+        _grantPersonhood(ed);
+        _grantPersonhood(tiago);
+
+        uint256 headJoinedAt = vm.getBlockTimestamp();
+        _reservePop(ed, DEVICE_LABEL_A, _validChatKey(0x01), stem);
+        vm.warp(block.timestamp + 2 weeks);
+        _reservePop(tiago, DEVICE_LABEL_B, _validChatKey(0x02), stem);
+
+        vm.warp(headJoinedAt + popRules.MAX_RESERVATION_TIME());
+        (, uint64 slotExpiry) = popRules.getBaseNameReservation(stem);
+        assertLe(slotExpiry, block.timestamp);
+        _commitAndRegister(stem, leonardo, true);
+
+        _assertQueueEndsOnExpiry(stem);
+    }
+
+    /// @notice Expires the head of `stem`'s queue and asserts the queue ended.
+    function _assertQueueEndsOnExpiry(string memory stem) internal {
+        vm.recordLogs();
+        dotnsPopController.expireReservation(stem);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        _assertEventEmittedOnce(logs, keccak256("ReservationsEvicted(bytes32)"));
+        _assertEventNotEmitted(logs, keccak256("ReservationHeadAdvanced(bytes32,address)"));
+
+        (bool reserved,) = dotnsPopController.isReservedForClaim(stem);
+        assertFalse(reserved);
+        (address popHolder,) = popRules.getBaseNameReservation(stem);
+        assertEq(popHolder, address(0));
+        (uint64 head, uint64 tail) = dotnsPopController.reservationMeta(keccak256(bytes(stem)));
+        assertEq(head, tail);
+    }
+
     function test_multiWaiter_standaloneGuard_rejects_non_head_user() public {
         _grantPersonhood(ed);
         _grantPersonhood(tiago);

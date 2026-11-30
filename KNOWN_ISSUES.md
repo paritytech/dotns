@@ -77,7 +77,7 @@ The dotNS gateway pallet keeps its own record of the names each account holds (`
 
 A whitelist grant keeps its name for the grantee on every path, the gateway included. When governance grants a name that already has a reservation queue, the user at the front can no longer claim it (`PersonhoodNameUnavailable`), but the queue and its PopRules reservation stay in place, and `isReservedForClaim` keeps reporting that user. The grant decides who registers the name, so nothing is lost, but the reservation holds the base name, and so the device names with that stem, until it expires or is cleared.
 
-**Workaround:** governance batches `evictReservations` with the grant, which clears the queue and frees the base name at once. Otherwise `expireReservation` clears the queue once its reservations expire. Governance can check `isReservedForClaim` before granting a name.
+**Workaround:** governance batches `evictReservations` with the grant, which clears the queue and frees the base name at once. Otherwise `expireReservation` clears the queue once its reservations expire. Governance can check `isReservedForClaim` before granting a name. Once the grantee registers the name, the next call that clears the queue ends it and releases the base name.
 
 **Resolution:** the reservation expires and is cleared, or the grant expires unspent and the user at the front can claim the name again.
 

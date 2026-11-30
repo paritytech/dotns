@@ -23,7 +23,8 @@ interface IDotnsPopGovernance {
     /// @param label The bare label without the TLD.
     event IssuedNameRevoked(bytes32 indexed labelhash, address indexed holder, string label);
 
-    /// @notice Emitted when a personhood name's reservation queue is evicted.
+    /// @notice Emitted when a personhood name's reservation queue is evicted, by governance or
+    /// because the name was registered while it was queued.
     /// @dev Ends every reservation the queue held, the way
     /// @custom:emits IDotnsPopController.ReservationClaimed does, so an indexer rebuilding queues
     /// from events drops them all.

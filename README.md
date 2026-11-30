@@ -247,7 +247,7 @@ A user who leaves a queue through the gateway, by reserving or claiming another 
 
 `issuePersonhoodName` lets only the user at the front claim a queued name, while their reservation is still running, and rejects anyone else with `NotHolder`. It also rejects device names and governance-reserved labels with `InvalidPersonhoodLabel`, and a name that holds a live whitelist grant with `PersonhoodNameUnavailable`, for every user: the grantee registers that name through `registerReserved`. Another controller authorised on the registrar could write its own PopRules reservation for a name with no queue here; none does today, and `issuePersonhoodName` would reject other users with `NotHolder` in that case too.
 
-Every way of leaving a queue emits an event: `ReservationClaimed`, `ReservationRelinquished`, `ReservationExpired` or, when governance evicts the queue, `ReservationsEvicted`. Together with `ReservationQueued`, these let an indexer rebuild every queue. A claim or an eviction ends the reservation of everyone in the queue, so `ReservationClaimed` and `ReservationsEvicted` cover every user in it.
+Every way of leaving a queue emits an event: `ReservationClaimed`, `ReservationRelinquished`, `ReservationExpired` or `ReservationsEvicted`, when governance evicts the queue or the name was registered while it was queued. Together with `ReservationQueued`, these let an indexer rebuild every queue. A claim or an eviction ends the reservation of everyone in the queue, so `ReservationClaimed` and `ReservationsEvicted` cover every user in it.
 
 #### Clearing expired reservations
 
@@ -257,6 +257,8 @@ Two calls clear a queue:
 
 - **A gateway call** clears up to `MAX_QUEUE_STEPS_PER_CALL` (4) expired reservations from the front before doing its own work, counting entries left empty by users who dropped out, because the gateway pallet calls the controller under a fixed weight limit. A reservation keeps that progress, so a longer run clears over several reservations. A claim keeps it only if it succeeds: with the front still expired after 4, it reverts with `NotHolder` and the revert discards the clearing.
 - **`expireReservation(label)`** clears the whole queue in one call. Anyone can call it; the gateway pallet never does.
+
+When clearing reaches a user whose name was registered while it was queued, through a grant or on the public flow after the PopRules reservation lapsed, the queue ends with `ReservationsEvicted` and its PopRules slot is released, so no user is left waiting for a name they can no longer claim.
 
 Apps should therefore call `expireReservation(label)` before a gateway reservation or claim whenever the name's queue is not empty (`reservationMeta(labelhash)` reports its entries), and before a public purchase when PopRules reports the name reserved but `isReservedForClaim` returns false. The call changes nothing when no reservation has expired.
 
