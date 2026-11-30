@@ -38,6 +38,11 @@ contract DotnsRegistryInvariantTest is BaseDotns {
         handler.addActor(alice, IPopRules.PopStatus.Personhood);
 
         targetContract(address(handler));
+        // Actors are fixed above; a fuzzed addActor would add zero, contract, duplicate or
+        // unfunded actors whose calls only revert.
+        bytes4[] memory setupOnly = new bytes4[](1);
+        setupOnly[0] = handler.addActor.selector;
+        excludeSelector(FuzzSelector({addr: address(handler), selectors: setupOnly}));
 
         excludeContract(address(dotnsRegistrarController));
         excludeContract(address(dotnsRegistry));
@@ -133,14 +138,10 @@ contract DotnsRegistryInvariantTest is BaseDotns {
         for (uint256 i; i < subnodes.length; ++i) {
             bytes32 parentNode = parents[i];
 
-            // Get current parent owner via ERC721
-            uint256 tokenId = uint256(parentNode);
-            address parentOwner;
-            try dotnsRegistrar.ownerOf(tokenId) returns (address o) {
-                parentOwner = o;
-            } catch {
-                continue;
-            }
+            // A nested subnode's parent is a subnode, not a token, so only second-level parents
+            // are checked here. No handler action burns a name, so each of those has an owner.
+            if (!dotnsRegistrar.exists(uint256(parentNode))) continue;
+            address parentOwner = dotnsRegistrar.ownerOf(uint256(parentNode));
 
             // Find the parent label
             string[] memory labels = handler.getRegisteredLabels();
@@ -152,7 +153,7 @@ contract DotnsRegistryInvariantTest is BaseDotns {
                     break;
                 }
             }
-            if (bytes(parentLabel).length == 0) continue;
+            assertTrue(bytes(parentLabel).length != 0, "subnode parent is not a registered label");
 
             // Parent should be able to reassign
             IDotnsRegistry.SubnodeRecord memory record = IDotnsRegistry.SubnodeRecord({

@@ -82,6 +82,7 @@ contract DotnsContentResolver is
     /// @inheritdoc IDotnsContentResolver
     function setContenthash(bytes32 node, bytes calldata hash) external override {
         uint64 currentVersion = _requireNodeOwnerOrOperator(node);
+        require(hash.length <= DotnsConstants.MAX_VALUE_BYTES, ValueTooLong(hash.length));
         if (hash.length == 0) {
             // An empty hash is a delete; see `setText`.
             delete contenthashes[node];
@@ -117,6 +118,8 @@ contract DotnsContentResolver is
     /// @inheritdoc IDotnsContentResolver
     function setText(bytes32 node, string calldata key, string calldata value) external override {
         uint64 currentVersion = _requireNodeOwnerOrOperator(node);
+        uint256 length = bytes(key).length + bytes(value).length;
+        require(length <= DotnsConstants.MAX_VALUE_BYTES, ValueTooLong(length));
         if (bytes(value).length == 0) {
             // An empty value is a delete: the value and its stamp are both zeroed, so their
             // storage deposit is released to the signer of the transaction. This also frees a key

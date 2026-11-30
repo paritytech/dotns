@@ -59,6 +59,12 @@ contract EscrowHandler is Test {
     /// @notice Cumulative native amount drained by recipients via `claimWithdrawal()`.
     uint256 public ghost_pendingPulls;
 
+    /// @notice Registrations that succeeded, on either registration action.
+    uint256 public registerCount;
+
+    /// @notice Releases into escrow that succeeded.
+    uint256 public releaseCount;
+
     /// @notice List of actor addresses used for testing.
     address[] public actors;
 
@@ -138,6 +144,7 @@ contract EscrowHandler is Test {
 
         vm.prank(actor);
         controller.register{value: price}(registration);
+        ++registerCount;
 
         if (price == 0) return;
 
@@ -222,6 +229,7 @@ contract EscrowHandler is Test {
 
         vm.prank(payer);
         try controller.register{value: charge}(registration) {
+            ++registerCount;
             _depositedTokenIds.push(tokenId);
             labelByTokenId[tokenId] = label;
             // Mirror the independently-computed charge so the reserves invariant verifies the
@@ -267,6 +275,7 @@ contract EscrowHandler is Test {
         // Release the token into escrow
         vm.prank(recipient);
         escrow.release(tokenId);
+        ++releaseCount;
 
         // Update ghost state
         depositRecipients[tokenId] = recipient;

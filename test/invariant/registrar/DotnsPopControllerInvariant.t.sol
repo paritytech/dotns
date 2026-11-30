@@ -5,6 +5,7 @@ import {BaseDotns} from "../../base/BaseDotns.t.sol";
 import {PopControllerHandler} from "./PopControllerHandler.t.sol";
 import {IDotnsPopController} from "../../../contracts/registrars/IDotnsPopController.sol";
 import {IStoreFactory} from "../../../contracts/store/IStoreFactory.sol";
+import {ILabelStore} from "../../../contracts/store/ILabelStore.sol";
 
 /// @title DotnsPopControllerInvariant
 /// @notice Invariants asserted over arbitrary sequences of PoP controller actions.
@@ -346,24 +347,6 @@ contract DotnsPopControllerInvariant is BaseDotns {
         }
     }
 
-    /// @notice A user with a deployed `LabelStore` cannot simultaneously hold a
-    ///         pending claim: every settlement in this suite drains the whole
-    ///         queue and deploys the store in the same call, and a warm user's
-    ///         later gateway mints write straight into the store without stashing.
-    function invariant_pending_claim_and_label_store_are_mutually_exclusive() public view {
-        IStoreFactory factory = IStoreFactory(address(storeFactory));
-        uint256 seen = handler.pendingClaimActorsSeenCount();
-        for (uint256 i = 0; i < seen; i++) {
-            address actor = handler.pendingClaimActorsSeen(i);
-            if (factory.getLabelStore(actor) == address(0)) continue;
-            assertEq(
-                dotnsPopController.pendingClaimCountOf(actor),
-                0,
-                "actor has both store and pending claim"
-            );
-        }
-    }
-
     /// @notice `pendingClaimUserCount()` equals the length of the enumeration
     ///         slice taken with offset zero and a generous limit. Catches
     ///         pagination accounting drift.
@@ -379,9 +362,9 @@ contract DotnsPopControllerInvariant is BaseDotns {
     ///         staged in the owner's pending queue, so a minted name is never left in neither
     /// place.
     /// @dev A pending entry is never dropped without its label being written: settlement always
-    ///      writes the label, whatever the claim's age. A deployed store and a pending claim are
-    ///      mutually exclusive in this suite, so a device name whose owner holds a store has
-    ///      necessarily been settled.
+    ///      writes the label, whatever the claim's age. Settlement can be partial, so an owner can
+    ///      hold a store and pending entries at once, and a device name's label is read back from
+    ///      the store.
     function invariant_settled_names_written_and_never_stranded() public view {
         uint256 n = handler.mintedDeviceTokenCount();
         for (uint256 i = 0; i < n; i++) {
@@ -398,13 +381,13 @@ contract DotnsPopControllerInvariant is BaseDotns {
                 continue;
             }
 
-            // Device name: a registry subname, not a token. It is owned in the registry, and
-            // settled into the owner's store or still staged in pending. Store and pending are
-            // mutually exclusive here, so a deployed store means the label was written.
+            // Device name: a registry subname, not a token. It is owned in the registry, and its
+            // label is written in the owner's store or still staged in pending.
             bytes32 node = bytes32(id);
             address nameOwner = dotnsRegistry.owner(node);
             assertTrue(nameOwner != address(0), "device name lost its registry owner");
-            if (IStoreFactory(address(storeFactory)).getLabelStore(nameOwner) != address(0)) {
+            address store = IStoreFactory(address(storeFactory)).getLabelStore(nameOwner);
+            if (store != address(0) && bytes(ILabelStore(store).getLabel(node)).length != 0) {
                 continue;
             }
             assertTrue(_stagedInPending(nameOwner, node), "device name neither settled nor staged");

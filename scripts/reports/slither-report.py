@@ -134,6 +134,16 @@ def main():
             with open(github_output, "a") as file:
                 file.write(f"{key}={value}\n")
 
+    # Slither writes `success: false` and an `error` when it could not analyse the code, with no
+    # findings, which would otherwise read as a clean pass.
+    with open(sys.argv[1]) as file:
+        run = json.load(file)
+    if not run.get("success", False):
+        print(f"Slither failed to run: {run.get('error')}")
+        set_output("result", "Failed - Slither failed to run")
+        set_output("has_details", "false")
+        return
+
     if not findings:
         set_output("result", "Passed - No issues found")
         set_output("has_details", "false")

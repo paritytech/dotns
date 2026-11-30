@@ -5,6 +5,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {BaseDotns} from "../../base/BaseDotns.t.sol";
 import {IDotnsContentResolver} from "../../../contracts/resolvers/IDotnsContentResolver.sol";
 import {IPopRules} from "../../../contracts/pop/IPopRules.sol";
+import {DotnsConstants} from "../../../contracts/utils/DotnsConstants.sol";
 
 /// @title DotnsContentResolverTests
 /// @notice Unit tests for content-hash, text-record and operator authorisation on
@@ -44,6 +45,74 @@ contract DotnsContentResolverTests is BaseDotns {
         vm.stopPrank();
 
         assertEq(dotnsContentResolver.text(node, textKey), textValue);
+    }
+
+    function test_setContenthash_reverts_for_non_owner() public {
+        bytes32 node = _register("strangerhash01", ed, IPopRules.PopStatus.NoStatus);
+
+        vm.prank(tiago);
+        vm.expectRevert(
+            abi.encodeWithSelector(IDotnsContentResolver.NotAuthorised.selector, node, tiago)
+        );
+        dotnsContentResolver.setContenthash(node, hex"e301");
+    }
+
+    function test_setText_reverts_for_non_owner() public {
+        bytes32 node = _register("strangertext01", ed, IPopRules.PopStatus.NoStatus);
+
+        vm.prank(tiago);
+        vm.expectRevert(
+            abi.encodeWithSelector(IDotnsContentResolver.NotAuthorised.selector, node, tiago)
+        );
+        dotnsContentResolver.setText(node, "url", "https://example.com");
+    }
+
+    function test_revoked_operator_cannot_modify_records() public {
+        bytes32 node = _register("revokedoper01", ed, IPopRules.PopStatus.NoStatus);
+
+        vm.startPrank(ed);
+        dotnsContentResolver.setApprovalForAll(tiago, true);
+        dotnsContentResolver.setApprovalForAll(tiago, false);
+        vm.stopPrank();
+
+        vm.startPrank(tiago);
+        vm.expectRevert(
+            abi.encodeWithSelector(IDotnsContentResolver.NotAuthorised.selector, node, tiago)
+        );
+        dotnsContentResolver.setText(node, "url", "https://example.com");
+        vm.expectRevert(
+            abi.encodeWithSelector(IDotnsContentResolver.NotAuthorised.selector, node, tiago)
+        );
+        dotnsContentResolver.setContenthash(node, hex"e301");
+        vm.stopPrank();
+    }
+
+    function test_setContenthash_reverts_for_a_hash_over_the_cap() public {
+        bytes32 node = _register("contenthash02", ed, IPopRules.PopStatus.NoStatus);
+        uint256 length = DotnsConstants.MAX_VALUE_BYTES + 1;
+
+        vm.prank(ed);
+        vm.expectRevert(abi.encodeWithSelector(IDotnsContentResolver.ValueTooLong.selector, length));
+        dotnsContentResolver.setContenthash(node, new bytes(length));
+    }
+
+    function test_setText_caps_key_and_value_together() public {
+        bytes32 node = _register("textrecord02", ed, IPopRules.PopStatus.NoStatus);
+        string memory key = "avatar";
+        string memory atCap = string(new bytes(DotnsConstants.MAX_VALUE_BYTES - bytes(key).length));
+        string memory overCap = string.concat(atCap, "x");
+
+        vm.startPrank(ed);
+        dotnsContentResolver.setText(node, key, atCap);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IDotnsContentResolver.ValueTooLong.selector, DotnsConstants.MAX_VALUE_BYTES + 1
+            )
+        );
+        dotnsContentResolver.setText(node, key, overCap);
+        vm.stopPrank();
+
+        assertEq(bytes(dotnsContentResolver.text(node, key)).length, bytes(atCap).length);
     }
 
     function test_operator_can_modify_records() public {

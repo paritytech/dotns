@@ -7,6 +7,7 @@ import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Ini
 import {IDotnsStore} from "./IDotnsStore.sol";
 import {IUserStore} from "./IUserStore.sol";
 import {IDotnsProtocolRegistry} from "../registry/IDotnsProtocolRegistry.sol";
+import {DotnsConstants} from "../utils/DotnsConstants.sol";
 
 /// @title UserStore
 /// @notice Permanent per-user generic key/value store with per-key history.
@@ -72,6 +73,7 @@ contract UserStore is Initializable, IUserStore {
     /// @inheritdoc IUserStore
     function setValue(bytes32 key, bytes calldata value) external override onlyOwner {
         require(key != bytes32(0), InvalidKey());
+        require(value.length <= DotnsConstants.MAX_VALUE_BYTES, ValueTooLong(value.length));
 
         bytes storage prev = _current[key];
         if (prev.length != 0) {
@@ -140,6 +142,7 @@ contract UserStore is Initializable, IUserStore {
         }
 
         uint256 available = total - offset;
+        if (limit > DotnsConstants.MAX_PAGE_SIZE) limit = DotnsConstants.MAX_PAGE_SIZE;
         uint256 count = limit < available ? limit : available;
 
         entries = new Entry[](count);
@@ -174,6 +177,7 @@ contract UserStore is Initializable, IUserStore {
         }
 
         uint256 available = total - offset;
+        if (limit > DotnsConstants.MAX_PAGE_SIZE) limit = DotnsConstants.MAX_PAGE_SIZE;
         uint256 count = limit < available ? limit : available;
 
         keys = new bytes32[](count);

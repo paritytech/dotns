@@ -21,10 +21,10 @@ on:
     types: [closed]
   workflow_dispatch:
 
+# Read-only by default: the build job installs tools and builds pull-request code. Only the jobs
+# that publish the docs or remove a preview are granted write access.
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 concurrency:
   group: pages-deploy
@@ -35,6 +35,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     if: github.event.action != 'closed'
+    outputs:
+      success: ${{ steps.docs.outputs.success }}
+      result: ${{ steps.run.outputs.result }}
+      target: ${{ steps.path.outputs.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -146,18 +150,38 @@ jobs:
             docs.log
           retention-days: 7
 
+      - if: steps.docs.outputs.success != 'true'
+        run: exit 1
+
+  publish:
+    needs: build
+    if: always() && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.build.outputs.success == 'true'
+        with:
+          name: docs
+
       - name: Deploy to GitHub Pages
-        if: steps.docs.outputs.success == 'true'
+        if: needs.build.outputs.success == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/shell/deploy-to-gh-pages.sh ./docs-output/book ${{ steps.path.outputs.target }}
+        run: bash scripts/shell/deploy-to-gh-pages.sh ./docs-output/book ${{ needs.build.outputs.target }}
 
       - name: Update PR comment
         if: always() && github.event_name == 'pull_request'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           SECTION: Documentation
-          RESULT: ${{ steps.run.outputs.result }}
+          RESULT: ${{ needs.build.outputs.result }}
         with:
           script: |
             const marker = "<!-- ci-summary -->";
@@ -225,13 +249,12 @@ jobs:
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
 
-      - if: steps.docs.outputs.success != 'true'
-        run: exit 1
-
   cleanup:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: github.event.action == 'closed'
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

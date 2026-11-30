@@ -4,6 +4,7 @@ pragma solidity ^0.8.34;
 import {BaseDotns} from "../../base/BaseDotns.t.sol";
 import {IUserStore} from "../../../contracts/store/IUserStore.sol";
 import {UserStore} from "../../../contracts/store/UserStore.sol";
+import {DotnsConstants} from "../../../contracts/utils/DotnsConstants.sol";
 import {BeaconProxy} from "@openzeppelin/contracts/proxy/beacon/BeaconProxy.sol";
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 
@@ -78,6 +79,35 @@ contract UserStoreTests is BaseDotns {
         vm.prank(ed);
         vm.expectRevert(IUserStore.InvalidKey.selector);
         store.setValue(bytes32(0), bytes("x"));
+    }
+
+    function test_setValue_accepts_a_value_at_the_cap() public {
+        IUserStore store = _freshUserStore(ed);
+        bytes memory value = new bytes(DotnsConstants.MAX_VALUE_BYTES);
+        vm.prank(ed);
+        store.setValue(KEY_A, value);
+        assertEq(store.getValue(KEY_A).length, DotnsConstants.MAX_VALUE_BYTES);
+    }
+
+    function test_setValue_reverts_for_a_value_over_the_cap() public {
+        IUserStore store = _freshUserStore(ed);
+        uint256 length = DotnsConstants.MAX_VALUE_BYTES + 1;
+        vm.prank(ed);
+        vm.expectRevert(abi.encodeWithSelector(IUserStore.ValueTooLong.selector, length));
+        store.setValue(KEY_A, new bytes(length));
+    }
+
+    function test_getKeys_caps_a_page_at_max_page_size() public {
+        IUserStore store = _freshUserStore(ed);
+        uint256 keyCount = DotnsConstants.MAX_PAGE_SIZE + 1;
+        vm.startPrank(ed);
+        for (uint256 i = 1; i <= keyCount; ++i) {
+            store.setValue(bytes32(i), bytes("v"));
+        }
+        vm.stopPrank();
+
+        assertEq(store.getKeys(0, type(uint256).max).length, DotnsConstants.MAX_PAGE_SIZE);
+        assertEq(store.getKeys(DotnsConstants.MAX_PAGE_SIZE, type(uint256).max).length, 1);
     }
 
     function test_setValue_first_write_leaves_history_empty() public {

@@ -294,9 +294,8 @@ contract PopControllerHandler is Test {
         _trackGatewayLabel(deviceLabel);
         _trackPendingActor(actor);
 
-        // The the issuance stashed a pending claim. Settle it now so the base
-        // registration below takes the warm path; the pending-claim mechanism
-        // forbids a second stash for the same user.
+        // The issuance stashed a pending claim. Settle it now so the base registration below
+        // takes the warm path and writes its label straight into the store.
         vm.prank(actor);
         try CONTROLLER.settlePendingClaims(actor, type(uint256).max) {} catch {}
 
@@ -368,15 +367,18 @@ contract PopControllerHandler is Test {
         vm.warp(block.timestamp + (secondsForward % (60 days)));
     }
 
-    /// @notice Settles the picked actor's own pending claims.
+    /// @notice Settles some or all of the picked actor's own pending claims.
     /// @dev The actor signs the call; `pallet-revive` charges the storage
     ///      deposit against their balance in production. Settlement never reverts
     ///      on an empty or lapsed queue, so no branch needs swallowing; the
-    ///      try/catch guards only against unrelated dispatch reverts.
-    function settlePendingClaim(uint256 actorIndex) external {
+    ///      try/catch guards only against unrelated dispatch reverts. The limit is
+    ///      fuzzed, so a settlement can leave entries pending beside a deployed store.
+    function settlePendingClaim(uint256 actorIndex, uint256 limitSeed) external {
         address actor = _actor(actorIndex);
+        uint256 pending = CONTROLLER.pendingClaimCountOf(actor);
+        uint256 limit = pending == 0 ? 1 : 1 + limitSeed % pending;
         vm.prank(actor);
-        try CONTROLLER.settlePendingClaims(actor, type(uint256).max) {} catch {}
+        try CONTROLLER.settlePendingClaims(actor, limit) {} catch {}
     }
 
     /// @notice Settles the picked actor's pending claims from a different actor.

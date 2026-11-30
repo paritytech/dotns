@@ -29,6 +29,14 @@ import {IDotnsProtocolRegistry} from "../registry/IDotnsProtocolRegistry.sol";
 ///      slot still holds the old owner, so an implementation must never inherit
 ///      `OwnableUpgradeable` again: it would read the old owner back.
 abstract contract ProtocolOwnedUpgradeable {
+    /// @notice The `OwnableUpgradeable` namespace an upgraded proxy still holds its old owner in.
+    /// @dev Declared and never read, so storage-layout checks keep the namespace in place across
+    ///      upgrades.
+    /// @custom:storage-location erc7201:openzeppelin.storage.Ownable
+    struct RetiredOwnableStorage {
+        address _owner;
+    }
+
     /// @notice Thrown when the caller is neither Root nor the bootstrap owner.
     /// @param account The caller.
     error OwnableUnauthorizedAccount(address account);
