@@ -184,10 +184,13 @@ If ACCOUNT_PASSWORD is not set and the process has a TTY, the runner prompts onc
 Every upgradeable contract is upgraded in place, so its storage layout has to stay compatible with the release a network runs. Before upgrading a network, compare the build with that release:
 
 ```bash
+# the release Polkadot Asset Hub declares on chain
+./scripts/deploy/check-storage-layout.sh --network polkadot
+# or any release tag
 ./scripts/deploy/check-storage-layout.sh v1.1.0
 ```
 
-It builds the release in a temporary worktree and fails on any slot that moved, was removed or changed type. Appending variables, and shrinking a gap by what was appended before it, pass. CI runs the same check against the latest release on every pull request that touches the contracts.
+It builds the release in a temporary worktree and fails on any slot that moved, was removed or changed type. Appending variables, and shrinking a gap by what was appended before it, pass. CI runs the check against the release Polkadot Asset Hub runs on every pull request that touches the contracts.
 
 ## Upgrading a proxy that gained a new configuration value
 

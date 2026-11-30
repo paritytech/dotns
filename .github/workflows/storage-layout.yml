@@ -2,8 +2,8 @@ name: Storage Layout
 
 # Every upgradeable dotNS contract is upgraded in place on live networks, so a pull request that
 # moves, removes or retypes a storage slot would corrupt their state. This compares the layout
-# with the latest release; before upgrading a network, run the same script against the release
-# that network runs.
+# with the release Polkadot Asset Hub declares on chain, the network every release must stay
+# compatible with. Before upgrading another network, run the same script against its release.
 on:
   pull_request:
     paths:
@@ -44,7 +44,5 @@ jobs:
 
       - run: bun install
 
-      - name: Compare with the latest release
-        run: |
-          release=$(git tag --list 'v*' --sort=-version:refname | grep -v -e '-' | head -n 1)
-          ./scripts/deploy/check-storage-layout.sh "$release"
+      - name: Compare with the release Polkadot Asset Hub runs
+        run: ./scripts/deploy/check-storage-layout.sh --network polkadot
