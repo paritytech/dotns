@@ -142,7 +142,7 @@ def main():
         print(f"Slither failed to run: {run.get('error')}")
         set_output("result", "Failed - Slither failed to run")
         set_output("has_details", "false")
-        return
+        sys.exit(1)
 
     if not findings:
         set_output("result", "Passed - No issues found")

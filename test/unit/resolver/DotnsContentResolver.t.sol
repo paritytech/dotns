@@ -115,6 +115,16 @@ contract DotnsContentResolverTests is BaseDotns {
         assertEq(bytes(dotnsContentResolver.text(node, key)).length, bytes(atCap).length);
     }
 
+    function test_setText_deletes_a_record_whose_key_is_over_the_cap() public {
+        bytes32 node = _register("textrecord03", ed, IPopRules.PopStatus.NoStatus);
+        string memory key = string(new bytes(DotnsConstants.MAX_VALUE_BYTES + 1));
+
+        vm.prank(ed);
+        dotnsContentResolver.setText(node, key, "");
+
+        assertEq(bytes(dotnsContentResolver.text(node, key)).length, 0);
+    }
+
     function test_operator_can_modify_records() public {
         address nameOwner = ed;
         address operator = address(this);

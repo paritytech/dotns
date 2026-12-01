@@ -13,6 +13,10 @@ on:
       - "setup.bash"
       - "scripts/deploy/check-storage-layout.sh"
       - ".github/workflows/storage-layout.yml"
+      - "package.json"
+      - "bun.lock"
+      - "foundry.lock"
+      - "deployments/polkadot/**"
 
 permissions:
   contents: read
