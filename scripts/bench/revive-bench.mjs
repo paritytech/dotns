@@ -84,16 +84,6 @@ const ANY_ACCOUNT = "5C4hrfjw9DjXZTzV3MwzrrAr9P1MJhSrvWGWqi1eSuyUpnhM";
 const KNOWN_FAILURES = [
   {
     network: "polkadot",
-    target: "deployed",
-    paths: [
-      "Device name + reservation, first in container",
-      "Device name + reservation, user has a store",
-      "Personhood claim",
-    ],
-    reason: "Polkadot Asset Hub runs 1.0.0, whose issuance paths exceed the threshold; cleared by the 1.1.0 upgrade",
-  },
-  {
-    network: "polkadot",
     target: "build",
     paths: ["Device name + reservation, first in container"],
     reason: "device containers are not prepared on Polkadot Asset Hub; the row is skipped once every container exists",
