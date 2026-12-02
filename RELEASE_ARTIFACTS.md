@@ -11,7 +11,7 @@ What each release publishes, what the files guarantee, and how to consume them.
 | `release-manifest.json` | What this release contains, machine readable |
 | `codehashes.json` | Stripped-metadata hash of each contract's built runtime bytecode |
 | `abi-diff.json` | Selector-level ABI changes since the previous release, machine readable |
-| `dotns-genesis-<tld>.json` | pallet-revive genesis with dotNS deployed, one per TLD (`testnet` for previewnet, `paseo` for Paseo Asset Hub Next V2) |
+| `dotns-genesis-<tld>.json` | `{ tld, accounts }`: the pallet-revive genesis `accounts` with dotNS deployed, and the TLD they were built for, one file per TLD (`testnet` for previewnet, `paseo` for Paseo Asset Hub Next V2). pallet-revive rejects unknown genesis fields, so pass only `accounts` into a chain spec, after checking `tld` |
 | `dotns-genesis-addresses.json` | The addresses a chain booted from those genesis files carries, a copy of `deployments/expected.json` |
 | `dotns-abis-<tag>.zip` | The same files in one archive |
 

@@ -1,0 +1,52 @@
+name: Storage Layout
+
+# Every upgradeable dotNS contract is upgraded in place on live networks, so a pull request that
+# moves, removes or retypes a storage slot would corrupt their state. This compares the layout
+# with the release Polkadot Asset Hub declares on chain, the network every release must stay
+# compatible with. Before upgrading another network, run the same script against its release.
+on:
+  pull_request:
+    paths:
+      - "contracts/**"
+      - "foundry.toml"
+      - "remappings.txt"
+      - "setup.bash"
+      - "scripts/deploy/check-storage-layout.sh"
+      - ".github/workflows/storage-layout.yml"
+      - "package.json"
+      - "bun.lock"
+      - "foundry.lock"
+      - "deployments/polkadot/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: storage-layout-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  storage-layout:
+    name: Storage Layout
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-foundry
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.2.6"
+          no-cache: true
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "20"
+
+      - run: bun install
+
+      - name: Compare with the release Polkadot Asset Hub runs
+        run: ./scripts/deploy/check-storage-layout.sh --network polkadot

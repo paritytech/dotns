@@ -30,4 +30,14 @@ contract DotnsResolverTests is BaseDotns {
 
         assertEq(dotnsResolver.addressOf(node), tiago);
     }
+
+    function test_setAddress_reverts_for_non_owner() public {
+        bytes32 node = _register("strangeraddr01", ed, IPopRules.PopStatus.NoStatus);
+
+        vm.prank(tiago);
+        vm.expectRevert(abi.encodeWithSelector(IDotnsResolver.NotAuthorised.selector, node, tiago));
+        dotnsResolver.setAddress(node, tiago);
+
+        assertEq(dotnsResolver.addressOf(node), address(0));
+    }
 }

@@ -104,10 +104,11 @@ interface ILabelStore is IDotnsStore {
     /// @notice Paginated read returning just the stored labels, in insertion order.
     /// @dev Bulk read of the store's ownership history, every label the owner has held, including
     ///      ones since transferred or released; check current ownership on the registry. Callers
-    ///      never need to touch labelhashes. Length is `min(limit, getLabelCount() - offset)`;
-    ///      `offset >= getLabelCount()` returns an empty array (not a revert).
+    ///      never need to touch labelhashes. Length is
+    ///      `min(limit, MAX_PAGE_SIZE, getLabelCount() - offset)`; `offset >= getLabelCount()`
+    ///      returns an empty array (not a revert).
     /// @param offset Start index.
-    /// @param limit Maximum entries to return.
+    /// @param limit Maximum entries to return, at most `DotnsConstants.MAX_PAGE_SIZE`.
     /// @return labels Slice of label strings.
     function getLabels(uint256 offset, uint256 limit) external view returns (string[] memory labels);
 
@@ -115,7 +116,7 @@ interface ILabelStore is IDotnsStore {
     /// @dev Advanced read for callers that need the raw labelhash keys. Symmetric with
     ///      @custom:function getLabels; same indices map to the same entries.
     /// @param offset Start index.
-    /// @param limit Maximum entries to return.
+    /// @param limit Maximum entries to return, at most `DotnsConstants.MAX_PAGE_SIZE`.
     /// @return labelhashes Slice of labelhash keys.
     function getLabelhashes(
         uint256 offset,

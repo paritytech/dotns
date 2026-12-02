@@ -18,18 +18,13 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-PROTOCOL_CONTRACTS = {
-    "StoreFactory",
-    "Store",
-    "DotnsRegistrar",
-    "DotnsReverseResolver",
-    "DotnsRegistry",
-    "DotnsContentResolver",
-    "DotnsResolver",
-    "PopRules",
-    "DotnsRegistrarController",
-    "DotnsProtocolRegistry",
-}
+
+# Foundry runs the tests on REVM, so these figures are REVM gas. Asset Hub charges pallet-revive
+# weight and storage deposits, which the weekly revive benchmark measures.
+REVM_NOTE = (
+    "Foundry REVM gas. Asset Hub charges pallet-revive weight and storage deposits; "
+    "see the weekly pallet-revive Benchmark workflow for those."
+)
 
 
 def run_shell(command, working_directory=None):
@@ -69,6 +64,7 @@ def parse_gas_report(raw_output):
     parsing_functions = False
 
     contract_header_pattern = re.compile(r"^\|?\s*contracts/[^:]+:(\w+)\s+Contract")
+    any_contract_header_pattern = re.compile(r"^\|?\s*\S+\.sol:\w+\s+Contract")
     deployment_pattern = re.compile(r"^\|\s*(\d+)\s*\|\s*(\d+)\s*\|")
     function_pattern = re.compile(
         r"^\|\s*(\w+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|"
@@ -83,19 +79,20 @@ def parse_gas_report(raw_output):
                 parsing_functions = False
             continue
 
+        # Every contract under contracts/ is reported; a table for anything else, such as a test
+        # helper, is skipped.
         contract_match = contract_header_pattern.match(line)
         if contract_match:
-            contract_name = contract_match.group(1)
-            if contract_name in PROTOCOL_CONTRACTS:
-                current_contract = contract_name
-                contracts[contract_name] = {
-                    "deployment_cost": 0,
-                    "deployment_size": 0,
-                    "functions": {},
-                }
-                parsing_functions = False
-            else:
-                current_contract = None
+            current_contract = contract_match.group(1)
+            contracts[current_contract] = {
+                "deployment_cost": 0,
+                "deployment_size": 0,
+                "functions": {},
+            }
+            parsing_functions = False
+            continue
+        if any_contract_header_pattern.match(line):
+            current_contract = None
             continue
 
         if current_contract is None:
@@ -136,7 +133,7 @@ def generate_html(master_contracts, current_contracts):
     lines = []
     lines.append('<!DOCTYPE html><html lang="en" class="dark"><head><meta charset="utf-8">')
     lines.append('<meta name="viewport" content="width=device-width,initial-scale=1">')
-    lines.append("<title>dotNS Gas Report</title>")
+    lines.append("<title>dotNS Gas Report (REVM)</title>")
     lines.append('<script src="https://cdn.tailwindcss.com"></script>')
     lines.append("<script>tailwind.config={darkMode:'class'}</script>")
     lines.append("</head>")
@@ -146,6 +143,7 @@ def generate_html(master_contracts, current_contracts):
     lines.append('<div class="mb-8">')
     lines.append('<h1 class="text-2xl font-bold text-white mb-1">dotNS Gas Report</h1>')
     lines.append(f'<p class="text-sm text-gray-500">Generated {timestamp} | {len(all_contract_names)} contracts</p>')
+    lines.append(f'<p class="text-sm text-gray-500">{REVM_NOTE}</p>')
     lines.append("</div>")
 
     for contract_name in all_contract_names:
@@ -225,7 +223,7 @@ def generate_markdown_summary(master_contracts, current_contracts):
     empty_contract = {"deployment_cost": 0, "deployment_size": 0, "functions": {}}
     empty_function = {"min": 0, "avg": 0, "median": 0, "max": 0, "calls": 0}
 
-    markdown_lines = []
+    markdown_lines = [f"_{REVM_NOTE}_\n"]
     has_changes = False
 
     for contract_name in all_contract_names:

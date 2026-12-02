@@ -17,6 +17,7 @@ import {UserStore} from "./UserStore.sol";
 import {IDotnsProtocolRegistry} from "../registry/IDotnsProtocolRegistry.sol";
 import {StoreAuth} from "../utils/StoreAuth.sol";
 import {SystemUtils} from "../utils/SystemUtils.sol";
+import {DotnsConstants} from "../utils/DotnsConstants.sol";
 
 /// @title StoreFactory
 /// @notice Factory for the two per-user dotNS store types, sharing one factory contract and two
@@ -248,6 +249,7 @@ contract StoreFactory is Initializable, UUPSUpgradeable, ProtocolOwnedUpgradeabl
         if (offset >= total) return new address[](0);
 
         uint256 available = total - offset;
+        if (limit > DotnsConstants.MAX_PAGE_SIZE) limit = DotnsConstants.MAX_PAGE_SIZE;
         uint256 count = limit < available ? limit : available;
 
         slice = new address[](count);

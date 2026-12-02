@@ -55,6 +55,14 @@ contract DotnsNameEscrowInvariantTest is BaseDotns {
         excludeContract(address(protocolRegistry));
     }
 
+    /// @notice Each run must register and release at least once. Reverting calls are discarded
+    /// (`fail_on_revert = false`), so without this a regression that makes either action always
+    /// revert would leave every invariant here trivially true.
+    function afterInvariant() public view {
+        assertGt(handler.registerCount(), 0, "no registration ever succeeded");
+        assertGt(handler.releaseCount(), 0, "no release ever succeeded");
+    }
+
     /// @notice Escrow native balance must always cover the full liability set: tracked
     /// reserves, the protocol fees, unclaimed pull-payment balances, and the time-locked
     /// refund-ledger entries. These four flows are economically distinct; solvency is only

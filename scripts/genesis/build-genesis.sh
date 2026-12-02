@@ -9,7 +9,9 @@ set -euo pipefail
 # after the fact.
 #
 # Output, into $1 (default ./release):
-#   dotns-genesis-<tld>.json  pallet-revive GenesisConfig accounts
+#   dotns-genesis-<tld>.json  `{ tld, accounts }`: the pallet-revive GenesisConfig `accounts` and the
+#                             TLD they were built for, which consumers check and drop before
+#                             building a chain spec
 #
 # The TLD is in the filename because it is baked into the registry initialiser: a genesis built
 # with DOTNS_TLD=testnet suits a test network and nothing else, and a file called plainly

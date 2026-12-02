@@ -67,6 +67,12 @@ library DotnsConstants {
     ///      and callers page through larger sets with `offset`.
     uint256 internal constant MAX_PAGE_SIZE = 200;
 
+    /// @notice Largest value, in bytes, a store or resolver write accepts.
+    /// @dev pallet-revive rejects an event whose data exceeds 64 KiB, and every such write emits
+    ///      its value, so a larger value would fail with an empty revert on Asset Hub. A text
+    ///      record counts its key and value together.
+    uint256 internal constant MAX_VALUE_BYTES = 32 * 1024;
+
     /// @notice Shortest label, in bytes, a registration controller mints.
     /// @dev The name whitelist applies the same floor, so a grant always names a label
     ///      `registerReserved` can mint.

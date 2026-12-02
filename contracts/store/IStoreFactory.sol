@@ -88,9 +88,9 @@ interface IStoreFactory {
 
     /// @notice Paginated enumeration over every `LabelStore` proxy ever deployed.
     /// @dev Insertion order of `deployLabelStoreFor` calls. `offset >= getLabelStoreCount()`
-    ///      returns an empty array; result length is `min(limit, count - offset)`.
+    ///      returns an empty array; result length is `min(limit, MAX_PAGE_SIZE, count - offset)`.
     /// @param offset Start index.
-    /// @param limit Maximum entries to return.
+    /// @param limit Maximum entries to return, at most `DotnsConstants.MAX_PAGE_SIZE`.
     /// @return stores Slice of label-store addresses.
     function getLabelStores(
         uint256 offset,
@@ -133,9 +133,9 @@ interface IStoreFactory {
 
     /// @notice Paginated enumeration over every `UserStore` proxy ever claimed.
     /// @dev Insertion order of `claimUserStore` calls. `offset >= getUserStoreCount()`
-    ///      returns an empty array; result length is `min(limit, count - offset)`.
+    ///      returns an empty array; result length is `min(limit, MAX_PAGE_SIZE, count - offset)`.
     /// @param offset Start index.
-    /// @param limit Maximum entries to return.
+    /// @param limit Maximum entries to return, at most `DotnsConstants.MAX_PAGE_SIZE`.
     /// @return stores Slice of user-store addresses.
     function getUserStores(
         uint256 offset,
