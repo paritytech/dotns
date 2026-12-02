@@ -27,8 +27,10 @@ def parse_test_log(log_path):
         r"(?:^|\s)(?:Running|Ran)\s+\d+\s+tests?\s+for\s+(test/[^\s:]+):([A-Za-z0-9_]+)\s*$"
     )
     suite_result_pattern = re.compile(r"^\s*Suite result:\s*(.+)\s*$")
+    # A fuzz failure's tag carries its counterexample, whose `args=[...]` holds brackets of its
+    # own, so the tag ends at the first `]` that is followed by the test's name.
     test_line_pattern = re.compile(
-        r"^\s*\[(PASS|FAIL[^\]]*)\]\s+([A-Za-z0-9_]+)\([^)]*\)(?:\s*\(([^)]*)\))?.*$"
+        r"^\s*\[(PASS|FAIL.*?)\]\s+([A-Za-z0-9_]+)\([^)]*\)(?:\s*\(([^)]*)\))?.*$"
     )
 
     suites = OrderedDict()

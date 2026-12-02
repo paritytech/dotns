@@ -17,10 +17,10 @@ on:
   pull_request_target:
     types: [closed]
 
+# Read-only by default: the analysis job installs and runs third-party tools on pull-request code.
+# Only the jobs that publish the report or remove it are granted write access.
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 concurrency:
   group: slither-${{ github.event.pull_request.number || github.ref }}
@@ -31,6 +31,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     if: github.event.action != 'closed'
+    outputs:
+      result: ${{ steps.run.outputs.result }}
+      has_details: ${{ steps.run.outputs.has_details }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,25 +66,8 @@ jobs:
           else
             echo "result=Failed - No report generated" >> "$GITHUB_OUTPUT"
             echo "has_details=false" >> "$GITHUB_OUTPUT"
+            exit 1
           fi
-
-      - name: Set deploy path
-        id: path
-        run: |
-          OWNER="${{ github.repository_owner }}"
-          REPO_NAME="${{ github.event.repository.name }}"
-          PR_NUM="${{ github.event.pull_request.number }}"
-          echo "target=slither/pr-${PR_NUM}" >> "$GITHUB_OUTPUT"
-          echo "url=https://${OWNER}.github.io/${REPO_NAME}/slither/pr-${PR_NUM}/slither-report.html" >> "$GITHUB_OUTPUT"
-
-      - name: Deploy to GitHub Pages
-        if: steps.run.outputs.has_details == 'true'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          mkdir -p /tmp/deploy
-          cp slither-report.html /tmp/deploy/
-          bash scripts/shell/deploy-to-gh-pages.sh /tmp/deploy ${{ steps.path.outputs.target }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -93,13 +79,48 @@ jobs:
             slither-report.html
           retention-days: 30
 
+  report:
+    needs: analyze
+    if: always() && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: slither-report
+
+      - name: Set deploy path
+        id: path
+        run: |
+          OWNER="${{ github.repository_owner }}"
+          REPO_NAME="${{ github.event.repository.name }}"
+          PR_NUM="${{ github.event.pull_request.number }}"
+          echo "target=slither/pr-${PR_NUM}" >> "$GITHUB_OUTPUT"
+          echo "url=https://${OWNER}.github.io/${REPO_NAME}/slither/pr-${PR_NUM}/slither-report.html" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to GitHub Pages
+        if: needs.analyze.outputs.has_details == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/deploy
+          cp slither-report.html /tmp/deploy/
+          bash scripts/shell/deploy-to-gh-pages.sh /tmp/deploy ${{ steps.path.outputs.target }}
+
       - name: Update PR comment
         if: always()
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           SECTION: Slither Analysis
-          RESULT: ${{ steps.run.outputs.result }}
-          HAS_DETAILS: ${{ steps.run.outputs.has_details }}
+          RESULT: ${{ needs.analyze.outputs.result }}
+          HAS_DETAILS: ${{ needs.analyze.outputs.has_details }}
           RUN_ID: ${{ github.run_id }}
           REPO: ${{ github.repository }}
           REPORT_URL: ${{ steps.path.outputs.url }}
@@ -165,6 +186,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: github.event.action == 'closed'
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

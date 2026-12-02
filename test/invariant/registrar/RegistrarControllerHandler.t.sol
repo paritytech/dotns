@@ -319,10 +319,8 @@ contract RegistrarControllerHandler is Test {
         vm.prank(actor);
         controller.register{value: price + overpayment}(registration);
 
-        // Verify refund occurred
-        if (overpayment > 0 && price == 0) {
-            assertEq(actor.balance, balanceBefore, "Full overpayment must be refunded");
-        }
+        // Only the price leaves the payer: the whole overpayment comes back.
+        assertEq(actor.balance, balanceBefore - price, "Full overpayment must be refunded");
 
         _registeredLabels.push(label);
         _registeredOwners.push(actor);

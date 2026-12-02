@@ -50,6 +50,13 @@ contract DotnsRegistrarControllerInvariantTest is BaseDotns {
         excludeContract(address(storeFactory));
     }
 
+    /// @notice Each run must register at least once. Reverting calls are discarded
+    /// (`fail_on_revert = false`), so without this a regression that makes registration always
+    /// revert would leave every invariant here trivially true.
+    function afterInvariant() public view {
+        assertGt(handler.registrationCount(), 0, "no registration ever succeeded");
+    }
+
     /// @notice Every successfully registered name reports `available == false`
     ///         on the controller.
     function invariant_registered_names_unavailable() public view {

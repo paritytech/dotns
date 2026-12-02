@@ -88,6 +88,7 @@ contract DotnsContentResolver is
             delete contenthashVersions[node];
             delete contenthashUpdatedAtBlocks[node];
         } else {
+            require(hash.length <= DotnsConstants.MAX_VALUE_BYTES, ValueTooLong(hash.length));
             contenthashes[node] = hash;
             contenthashUpdatedAtBlocks[node] = uint64(block.number);
             if (contenthashVersions[node] != currentVersion) {
@@ -125,6 +126,9 @@ contract DotnsContentResolver is
             delete textRecords[node][key];
             delete textVersions[node][key];
         } else {
+            // Only writes are capped, so a record written before the cap can always be deleted.
+            uint256 length = bytes(key).length + bytes(value).length;
+            require(length <= DotnsConstants.MAX_VALUE_BYTES, ValueTooLong(length));
             textRecords[node][key] = value;
             if (textVersions[node][key] != currentVersion) {
                 textVersions[node][key] = currentVersion;
