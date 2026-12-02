@@ -13,14 +13,14 @@ name: Gas Report
 on:
   pull_request:
     branches: [master]
-    paths: ["contracts/**", "test/**", "**.sol"]
+    paths: ["contracts/**", "test/**", "**.sol", "foundry.toml", "remappings.txt", "foundry.lock", "setup.bash"]
   pull_request_target:
     types: [closed]
 
+# Read-only by default: the jobs that build and test pull-request code install third-party
+# dependencies. Only the jobs that publish reports or remove them are granted write access.
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 concurrency:
   group: gas-report-${{ github.event.pull_request.number || github.ref }}
@@ -125,9 +125,14 @@ jobs:
           # the same paths the unit/fuzz suites already cost). Keep the
           # `test/fork/**` exclusion since fork tests price RPC-replayed paths
           # rather than function-level gas.
+          #
+          # pipefail fails the shard when the tests fail, not only when tee does. Both shards fuzz
+          # with the same fixed seed, so identical code reports identical gas.
+          set -o pipefail
           forge test --gas-report \
             --no-match-contract Invariant \
             --no-match-path 'test/fork/**' \
+            --fuzz-seed 1 \
             2>&1 | tee gas-report.txt
 
       - name: Stage shard output
@@ -157,6 +162,10 @@ jobs:
     if: always() && github.event_name == 'pull_request' && github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -358,6 +367,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: github.event.action == 'closed'
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

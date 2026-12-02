@@ -179,6 +179,19 @@ bun run deploy:testnet
 
 If ACCOUNT_PASSWORD is not set and the process has a TTY, the runner prompts once for the keystore password. Every stage reads it from an owner-only temporary file, never from a command line, where other local users could list it, and the file is removed when the run ends. The first import is the exception for the private key itself: `cast wallet import` has no non-interactive way to take it off the command line, so it is visible to local process listings for that one command. The new keystore is created readable by its owner only.
 
+## Checking storage layout before an upgrade
+
+Every upgradeable contract is upgraded in place, so its storage layout has to stay compatible with the release a network runs. Before upgrading a network, compare the build with that release:
+
+```bash
+# the release Polkadot Asset Hub declares on chain
+./scripts/deploy/check-storage-layout.sh --network polkadot
+# or any release tag
+./scripts/deploy/check-storage-layout.sh v1.1.0
+```
+
+It builds the release in a temporary worktree and fails on any slot that moved, was removed or changed type. Appending variables, and shrinking a gap by what was appended before it, pass. CI runs the check against the release Polkadot Asset Hub runs on every pull request that touches the contracts.
+
 ## Upgrading a proxy that gained a new configuration value
 
 An upgrade that adds a governance-tunable storage value must seed it in the **same transaction** as the implementation swap. A bare `upgradeTo` leaves the new slot at zero, and a proxy running with an unseeded policy value is a live misconfiguration, not a pending chore.
@@ -244,6 +257,10 @@ The fresh-deploy pipeline is split across five stages:
 | Wire deployments | scripts/deploy/WireDeployments.s.sol | Authorisation and registry wire-up plus end-to-end verification. This stage does not deploy proxies. |
 
 Each stage is a separate forge script invocation and therefore a separate EVM simulation. This keeps OpenZeppelin's upgrade-safety validator from accumulating enough simulated state to exhaust the EVM during validation.
+
+Before the first stage, `run.sh` checks that the target runtime provides what dotNS needs: `callerIsRoot` on the System precompile and the personhood precompile at `0x0a010000`. A runtime missing either would accept the deploy and then revert every governance call and registration, so the run stops before broadcasting. A run against anvil skips the check, since anvil has neither and the rehearsal mocks them.
+
+Each stage is broadcast at twice the gas price the RPC reports when the stage starts. forge prices a whole stage at that one reading, and pallet-revive rejects a transaction priced below the current base fee, so a base-fee rise mid-stage would otherwise stop it part-way. pallet-revive charges the base fee and no tip, so the margin costs nothing.
 
 ## Post-deployment verification
 

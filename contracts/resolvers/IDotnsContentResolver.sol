@@ -44,14 +44,20 @@ interface IDotnsContentResolver {
     /// @param caller The address attempting the modification.
     error NotAuthorised(bytes32 node, address caller);
 
+    /// @notice Thrown when a content hash, or a text record's key and value together, are longer
+    ///         than `DotnsConstants.MAX_VALUE_BYTES`.
+    /// @param length The length in bytes.
+    error ValueTooLong(uint256 length);
+
     /// @notice Sets the content hash for a node.
     /// @dev The caller must own the node in the dotNS registry or be an approved operator,
     ///      otherwise @custom:reverts NotAuthorised. Content hashes are opaque bytes (e.g. an IPFS
     ///      CID); the resolver stores them as-is and never interprets the payload. An empty `hash`
     ///      deletes the record: its storage is zeroed and the storage deposit released to the
     ///      signer of the transaction. A non-empty `hash` records the current block for
-    ///      @custom:function contenthashUpdatedAtBlock. Emits @custom:emits ContentHashUpdated on
-    ///      every successful write.
+    ///      @custom:function contenthashUpdatedAtBlock. Writing a hash longer than
+    ///      `DotnsConstants.MAX_VALUE_BYTES` @custom:reverts ValueTooLong. Emits
+    ///      @custom:emits ContentHashUpdated on every successful write.
     /// @param node The node whose content hash is being set.
     /// @param hash Opaque content hash bytes.
     function setContenthash(bytes32 node, bytes calldata hash) external;
@@ -80,8 +86,10 @@ interface IDotnsContentResolver {
     ///      (e.g. `avatar`, `url`, `description`). An empty `value` deletes the record: its storage
     ///      is zeroed and the storage deposit released to the signer of the transaction. That also
     ///      works for a key a clear has already hidden, which still holds storage until it is
-    ///      deleted. Emits @custom:emits TextUpdated and @custom:emits TextChanged on every
-    ///      successful write, a delete included.
+    ///      deleted. Writing a key and value longer than `DotnsConstants.MAX_VALUE_BYTES`
+    ///      together @custom:reverts ValueTooLong; a delete is never capped. Emits
+    ///      @custom:emits TextUpdated and @custom:emits TextChanged on every successful write, a
+    ///      delete included.
     /// @param node The node whose text record is being set.
     /// @param key Text record key (e.g., "ipfs", "avatar").
     /// @param value Text record value.

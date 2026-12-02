@@ -52,6 +52,9 @@ else
   . "$(dirname "$0")/_account.sh"
 fi
 
+# shellcheck source=scripts/deploy/_gas_price.sh
+. "$(dirname "$0")/_gas_price.sh"
+
 # Forward every extra forge flag (word-split), not just the first token.
 extra="$*"
 
@@ -81,9 +84,10 @@ if [ "$existing_code" != "0x" ]; then
 else
   echo "=== Deploying Create3Factory from '$ACCOUNT_NAME' ($SENDER) on chain $CHAIN_ID ==="
   # Broadcast flags shared with the pipeline (defined in _account.sh).
-  # shellcheck disable=SC2086
+  # shellcheck disable=SC2046,SC2086
   forge script scripts/deploy/DeployCreate3Factory.s.sol:DeployCreate3Factory \
     "${FORGE_DEPLOY_ARGS[@]}" \
+    $(deploy_gas_price_args) \
     -vvvv $extra
 fi
 

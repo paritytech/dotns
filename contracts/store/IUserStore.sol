@@ -38,6 +38,10 @@ interface IUserStore is IDotnsStore {
     /// @notice Thrown when `setValue` is called with a zero key.
     error InvalidKey();
 
+    /// @notice Thrown when a value is longer than `DotnsConstants.MAX_VALUE_BYTES`.
+    /// @param length The value's length in bytes.
+    error ValueTooLong(uint256 length);
+
     /// @notice Thrown when a zero protocol registry is supplied at initialisation.
     error InvalidProtocolRegistry(address protocolRegistry);
 
@@ -56,8 +60,9 @@ interface IUserStore is IDotnsStore {
 
     /// @notice Sets the current value for `key`.
     /// @dev Callable only by the bound owner; any other caller @custom:reverts NotOwner.
-    ///      `key` must be non-zero, otherwise @custom:reverts InvalidKey. If a non-empty
-    ///      prior value existed it is pushed into the per-key history list with
+    ///      `key` must be non-zero, otherwise @custom:reverts InvalidKey, and `value` at most
+    ///      `DotnsConstants.MAX_VALUE_BYTES` long, otherwise @custom:reverts ValueTooLong.
+    ///      If a non-empty prior value existed it is pushed into the per-key history list with
     ///      `block.timestamp`; empty prior values produce no history entry. Emits
     ///      @custom:emits ValueSet on every successful write.
     /// @param key The key to write.
@@ -87,10 +92,11 @@ interface IUserStore is IDotnsStore {
 
     /// @notice Paginated read over the per-key history list.
     /// @dev `offset >= getHistoryCount(key)` returns an empty array. Length is
-    ///      `min(limit, getHistoryCount(key) - offset)`.
+    ///      `min(limit, MAX_PAGE_SIZE, getHistoryCount(key) - offset)`. pallet-revive returns at
+    ///      most 128 KiB from a call, so a key holding large values needs a smaller `limit`.
     /// @param key The key to read.
     /// @param offset Start index.
-    /// @param limit Maximum entries to return.
+    /// @param limit Maximum entries to return, at most `DotnsConstants.MAX_PAGE_SIZE`.
     /// @return entries Slice of history entries.
     function getHistory(
         bytes32 key,
@@ -112,9 +118,9 @@ interface IUserStore is IDotnsStore {
 
     /// @notice Paginated read over the insertion-order key list.
     /// @dev `offset >= getKeyCount()` returns an empty array. Length is
-    ///      `min(limit, getKeyCount() - offset)`.
+    ///      `min(limit, MAX_PAGE_SIZE, getKeyCount() - offset)`.
     /// @param offset Start index.
-    /// @param limit Maximum entries to return.
+    /// @param limit Maximum entries to return, at most `DotnsConstants.MAX_PAGE_SIZE`.
     /// @return keys Slice of keys.
     function getKeys(uint256 offset, uint256 limit) external view returns (bytes32[] memory keys);
 }
