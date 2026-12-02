@@ -180,7 +180,7 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="istorefactory"><a class="header" href="#istorefactory">IStoreFactory</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/store/IStoreFactory.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/store/IStoreFactory.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 IStoreFactory</p>
 <p>Interface for the dotNS per-user store factory.</p>
@@ -276,7 +276,7 @@ freshly initialised proxy must report <code>user</code> as its owner, otherwise<
 <h3 id="getlabelstores"><a class="header" href="#getlabelstores">getLabelStores</a></h3>
 <p>Paginated enumeration over every <code>LabelStore</code> proxy ever deployed.</p>
 <p>Insertion order of <code>deployLabelStoreFor</code> calls. <code>offset &gt;= getLabelStoreCount()</code>
-returns an empty array; result length is <code>min(limit, count - offset)</code>.</p>
+returns an empty array; result length is <code>min(limit, MAX_PAGE_SIZE, count - offset)</code>.</p>
 <pre><code class="language-solidity">function getLabelStores(
     uint256 offset,
     uint256 limit
@@ -288,7 +288,7 @@ returns an empty array; result length is <code>min(limit, count - offset)</code>
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -368,7 +368,7 @@ initialised proxy must report <code>msg.sender</code> as its owner, otherwise</p
 <h3 id="getuserstores"><a class="header" href="#getuserstores">getUserStores</a></h3>
 <p>Paginated enumeration over every <code>UserStore</code> proxy ever claimed.</p>
 <p>Insertion order of <code>claimUserStore</code> calls. <code>offset &gt;= getUserStoreCount()</code>
-returns an empty array; result length is <code>min(limit, count - offset)</code>.</p>
+returns an empty array; result length is <code>min(limit, MAX_PAGE_SIZE, count - offset)</code>.</p>
 <pre><code class="language-solidity">function getUserStores(
     uint256 offset,
     uint256 limit
@@ -380,7 +380,7 @@ returns an empty array; result length is <code>min(limit, count - offset)</code>
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>

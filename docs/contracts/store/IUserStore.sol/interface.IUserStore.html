@@ -180,7 +180,7 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="iuserstore"><a class="header" href="#iuserstore">IUserStore</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/store/IUserStore.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/store/IUserStore.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 <a href="/contracts/store/IDotnsStore.sol/interface.IDotnsStore.html">IDotnsStore</a></p>
 <p><strong>Title:</strong>
@@ -226,8 +226,9 @@ security-contact: admin@parity.io</p>
 <h3 id="setvalue"><a class="header" href="#setvalue">setValue</a></h3>
 <p>Sets the current value for <code>key</code>.</p>
 <p>Callable only by the bound owner; any other caller @custom:reverts NotOwner.
-<code>key</code> must be non-zero, otherwise @custom:reverts InvalidKey. If a non-empty
-prior value existed it is pushed into the per-key history list with
+<code>key</code> must be non-zero, otherwise @custom:reverts InvalidKey, and <code>value</code> at most
+<code>DotnsConstants.MAX_VALUE_BYTES</code> long, otherwise @custom:reverts ValueTooLong.
+If a non-empty prior value existed it is pushed into the per-key history list with
 <code>block.timestamp</code>; empty prior values produce no history entry. Emits</p>
 <p><strong>Note:</strong>
 emits: ValueSet on every successful write.</p>
@@ -299,7 +300,8 @@ emits: ValueSet on every successful write.</p>
 <h3 id="gethistory"><a class="header" href="#gethistory">getHistory</a></h3>
 <p>Paginated read over the per-key history list.</p>
 <p><code>offset &gt;= getHistoryCount(key)</code> returns an empty array. Length is
-<code>min(limit, getHistoryCount(key) - offset)</code>.</p>
+<code>min(limit, MAX_PAGE_SIZE, getHistoryCount(key) - offset)</code>. pallet-revive returns at
+most 128 KiB from a call, so a key holding large values needs a smaller <code>limit</code>.</p>
 <pre><code class="language-solidity">function getHistory(
     bytes32 key,
     uint256 offset,
@@ -313,7 +315,7 @@ emits: ValueSet on every successful write.</p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>key</code></td><td><code>bytes32</code></td><td>The key to read.</td></tr>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -347,13 +349,13 @@ emits: ValueSet on every successful write.</p>
 <h3 id="getkeys"><a class="header" href="#getkeys">getKeys</a></h3>
 <p>Paginated read over the insertion-order key list.</p>
 <p><code>offset &gt;= getKeyCount()</code> returns an empty array. Length is
-<code>min(limit, getKeyCount() - offset)</code>.</p>
+<code>min(limit, MAX_PAGE_SIZE, getKeyCount() - offset)</code>.</p>
 <pre><code class="language-solidity">function getKeys(uint256 offset, uint256 limit) external view returns (bytes32[] memory keys);
 </code></pre>
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -396,6 +398,15 @@ emits: ValueSet on every successful write.</p>
 <p>Thrown when <code>setValue</code> is called with a zero key.</p>
 <pre><code class="language-solidity">error InvalidKey();
 </code></pre>
+<h3 id="valuetoolong"><a class="header" href="#valuetoolong">ValueTooLong</a></h3>
+<p>Thrown when a value is longer than <code>DotnsConstants.MAX_VALUE_BYTES</code>.</p>
+<pre><code class="language-solidity">error ValueTooLong(uint256 length);
+</code></pre>
+<p><strong>Parameters</strong></p>
+<div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>length</code></td><td><code>uint256</code></td><td>The value's length in bytes.</td></tr>
+</tbody></table>
+</div>
 <h3 id="invalidprotocolregistry"><a class="header" href="#invalidprotocolregistry">InvalidProtocolRegistry</a></h3>
 <p>Thrown when a zero protocol registry is supplied at initialisation.</p>
 <pre><code class="language-solidity">error InvalidProtocolRegistry(address protocolRegistry);

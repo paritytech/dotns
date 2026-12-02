@@ -494,7 +494,7 @@ This open source code is provided for research, experimentation, and developer e
 <li><a href="contracts/deploy/Create3Factory.sol/contract.Create3Factory.html">Create3Factory</a></li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="create3factory"><a class="header" href="#create3factory">Create3Factory</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/deploy/Create3Factory.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/deploy/Create3Factory.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS CREATE3 Factory</p>
 <p>Permissionless wrapper around Solady's audited CREATE3 library.</p>
@@ -595,7 +595,7 @@ artefact lookup rather than land a useless deployment.</p>
 <li><a href="contracts/escrow/IDotnsNameEscrowRevocation.sol/interface.IDotnsNameEscrowRevocation.html">IDotnsNameEscrowRevocation</a></li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnsnameescrow"><a class="header" href="#dotnsnameescrow">DotnsNameEscrow</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/escrow/DotnsNameEscrow.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/escrow/DotnsNameEscrow.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="contracts/escrow/DotnsNameEscrow.sol//contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, ReentrancyGuardTransient, ERC165Upgradeable, IERC721Receiver, <a href="contracts/escrow/DotnsNameEscrow.sol//contracts/escrow/IDotnsNameEscrow.sol/interface.IDotnsNameEscrow.html">IDotnsNameEscrow</a>, <a href="contracts/escrow/DotnsNameEscrow.sol//contracts/escrow/IDotnsNameEscrowRevocation.sol/interface.IDotnsNameEscrowRevocation.html">IDotnsNameEscrowRevocation</a>, <a href="contracts/escrow/DotnsNameEscrow.sol//contracts/escrow/IDotnsNameEscrowGovernance.sol/interface.IDotnsNameEscrowGovernance.html">IDotnsNameEscrowGovernance</a></p>
 <p><strong>Title:</strong>
@@ -1365,7 +1365,7 @@ Normally, this function will use an xref:access.adoc[access control] modifier su
 <pre><code class="language-solidity">function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner;
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="idotnsnameescrow"><a class="header" href="#idotnsnameescrow">IDotnsNameEscrow</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/escrow/IDotnsNameEscrow.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/escrow/IDotnsNameEscrow.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Name Escrow Interface</p>
 <p>Escrows refundable deposits for registered names and manages the release lifecycle.</p>
@@ -2097,7 +2097,7 @@ batches once <code>availableAt</code> has elapsed.</p>
 <tr><td><code>tokenId</code></td><td><code>uint256</code></td><td>Token this entry was produced for, retained for traceability.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="idotnsnameescrowgovernance"><a class="header" href="#idotnsnameescrowgovernance">IDotnsNameEscrowGovernance</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/escrow/IDotnsNameEscrowGovernance.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/escrow/IDotnsNameEscrowGovernance.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Name Escrow governance</p>
 <p>Governance calls on the escrow: spending the protocol fee balance.</p>
@@ -2165,7 +2165,7 @@ withdrawals and refund entries stay out of reach. A recipient that rejects the t
 <tr><td><code>to</code></td><td><code>address</code></td><td>Address that rejected the transfer.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="idotnsnameescrowrevocation"><a class="header" href="#idotnsnameescrowrevocation">IDotnsNameEscrowRevocation</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/escrow/IDotnsNameEscrowRevocation.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/escrow/IDotnsNameEscrowRevocation.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Name Escrow revocation</p>
 <p>The escrow's part in revoking a name: settling and removing the name's position.</p>
@@ -2226,7 +2226,7 @@ removed.</p>
 <li><a href="contracts/external/personhood/IPersonhood.sol/interface.IPersonhood.html">IPersonhood</a></li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="ipersonhood"><a class="header" href="#ipersonhood">IPersonhood</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/external/personhood/IPersonhood.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/external/personhood/IPersonhood.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 IPersonhood - Proof of Personhood Precompile</p>
 <p>Query personhood status of an account.</p>
@@ -2284,7 +2284,7 @@ If we add more types in the future, the existing ones remain unchanged.</p>
 <li><a href="contracts/external/revive/ISystem.sol/interface.ISystem.html">ISystem</a></li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="isystem"><a class="header" href="#isystem">ISystem</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/external/revive/ISystem.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/external/revive/ISystem.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 ISystem</p>
 <p>Minimal subset of revive's System precompile, vendored from
@@ -2314,7 +2314,7 @@ another contract.</p>
 <li><a href="contracts/pop/PopRules.sol/contract.PopRules.html">PopRules</a></li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnscostmodelregistry"><a class="header" href="#dotnscostmodelregistry">DotnsCostModelRegistry</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/pop/DotnsCostModelRegistry.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/pop/DotnsCostModelRegistry.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 <a href="contracts/pop/DotnsCostModelRegistry.sol//contracts/pop/IDotnsCostModelRegistry.sol/interface.IDotnsCostModelRegistry.html">IDotnsCostModelRegistry</a></p>
 <p><strong>Title:</strong>
@@ -2468,7 +2468,7 @@ CurrentModelSet.</p>
 <pre><code class="language-solidity">error ZeroProtocolRegistry();
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnsflatpricing"><a class="header" href="#dotnsflatpricing">DotnsFlatPricing</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/pop/DotnsFlatPricing.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/pop/DotnsFlatPricing.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 <a href="contracts/pop/DotnsFlatPricing.sol//contracts/pop/IDotnsPricing.sol/interface.IDotnsPricing.html">IDotnsPricing</a></p>
 <p><strong>Title:</strong>
@@ -2531,7 +2531,7 @@ changes it.</p>
 <tr><td><code>modelVersion</code></td><td><code>uint256</code></td><td>Identifier derived from the model form and its parameters.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="dotnsscarcitypricing"><a class="header" href="#dotnsscarcitypricing">DotnsScarcityPricing</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/pop/DotnsScarcityPricing.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/pop/DotnsScarcityPricing.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 <a href="contracts/pop/DotnsScarcityPricing.sol//contracts/pop/IDotnsPricing.sol/interface.IDotnsPricing.html">IDotnsPricing</a></p>
 <p><strong>Title:</strong>
@@ -2612,7 +2612,7 @@ floor changes it.</p>
 <tr><td><code>modelVersion</code></td><td><code>uint256</code></td><td>Identifier derived from the model form and its parameters.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="idotnscostmodelregistry"><a class="header" href="#idotnscostmodelregistry">IDotnsCostModelRegistry</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/pop/IDotnsCostModelRegistry.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/pop/IDotnsCostModelRegistry.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Cost Model Registry</p>
 <p>Holds every cost model the protocol has run and names the current one.</p>
@@ -2780,7 +2780,7 @@ the version a name prices at cannot move after the commitment is made.</p>
 <tr><td><code>revealed</code></td><td><code>uint256</code></td><td>The version supplied at reveal.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="idotnspricing"><a class="header" href="#idotnspricing">IDotnsPricing</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/pop/IDotnsPricing.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/pop/IDotnsPricing.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Pricing Cost Model</p>
 <p>Prices a registration from the base length of its label alone.</p>
@@ -2834,7 +2834,7 @@ release declaration (<code>protocolVersion()</code> on the protocol registry).</
 <tr><td><code>reason</code></td><td><code>string</code></td><td>Human-readable explanation of the failed invariant.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="ipoprules"><a class="header" href="#ipoprules">IPopRules</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/pop/IPopRules.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/pop/IPopRules.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 Proof of Personhood Rules for dotNS</p>
 <p>Proof of personhood interface defining dotNS price calculation, PoP-tier requirements,
@@ -3399,7 +3399,7 @@ user through the reservation table.</p>
 }
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="popclassification"><a class="header" href="#popclassification">PopClassification</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/pop/PopClassification.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/pop/PopClassification.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 PopClassification</p>
 <p>The pure dotNS naming rules: a label's base length, its trailing digits, and the PoP
@@ -3478,7 +3478,7 @@ device name), and 9 or more are open to any caller.</p>
 <tr><td><code>baseLength</code></td><td><code>uint256</code></td><td>Length of the label's base name.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="poprules-1"><a class="header" href="#poprules-1">PopRules</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/pop/PopRules.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/pop/PopRules.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="contracts/pop/PopRules.sol//contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, ERC165Upgradeable, <a href="contracts/pop/PopRules.sol//contracts/pop/IPopRules.sol/interface.IPopRules.html">IPopRules</a></p>
 <p><strong>Title:</strong>
@@ -4222,7 +4222,7 @@ validation of its own so each public entry can layer additional eligibility chec
 <li><a href="contracts/registrars/IDotnsRegistrarController.sol/interface.IDotnsRegistrarController.html">IDotnsRegistrarController</a></li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnspopcontroller-1"><a class="header" href="#dotnspopcontroller-1">DotnsPopController</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registrars/DotnsPopController.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registrars/DotnsPopController.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="contracts/registrars/DotnsPopController.sol//contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, ERC165Upgradeable, <a href="contracts/registrars/DotnsPopController.sol//contracts/registrars/IDotnsPopController.sol/interface.IDotnsPopController.html">IDotnsPopController</a>, <a href="contracts/registrars/DotnsPopController.sol//contracts/registrars/IDotnsPopControllerLegacy.sol/interface.IDotnsPopControllerLegacy.html">IDotnsPopControllerLegacy</a>, <a href="contracts/registrars/DotnsPopController.sol//contracts/registrars/IDotnsPopGovernance.sol/interface.IDotnsPopGovernance.html">IDotnsPopGovernance</a></p>
 <p><strong>Title:</strong>
@@ -5508,7 +5508,7 @@ external call, so each address is read once per call and reused.</p>
 }
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnspoplens"><a class="header" href="#dotnspoplens">DotnsPopLens</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registrars/DotnsPopLens.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registrars/DotnsPopLens.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 <a href="contracts/registrars/DotnsPopLens.sol//contracts/registrars/IDotnsPopLens.sol/interface.IDotnsPopLens.html">IDotnsPopLens</a></p>
 <p><strong>Title:</strong>
@@ -5773,7 +5773,7 @@ other name hashes as a second-level label under the TLD.</p>
 <pre><code class="language-solidity">function _popRules() internal view returns (IPopRules);
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnsregistrar-1"><a class="header" href="#dotnsregistrar-1">DotnsRegistrar</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registrars/DotnsRegistrar.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registrars/DotnsRegistrar.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="contracts/registrars/DotnsRegistrar.sol//contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, ERC721Upgradeable, <a href="contracts/registrars/DotnsRegistrar.sol//contracts/registrars/IDotnsRegistrar.sol/interface.IDotnsRegistrar.html">IDotnsRegistrar</a></p>
 <p><strong>Title:</strong>
@@ -6104,7 +6104,7 @@ Normally, this function will use an xref:access.adoc[access control] modifier su
 <pre><code class="language-solidity">function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner;
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnsregistrarcontroller-1"><a class="header" href="#dotnsregistrarcontroller-1">DotnsRegistrarController</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registrars/DotnsRegistrarController.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registrars/DotnsRegistrarController.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="contracts/registrars/DotnsRegistrarController.sol//contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, ERC165Upgradeable, ReentrancyGuardTransient, <a href="contracts/registrars/DotnsRegistrarController.sol//contracts/registrars/IDotnsRegistrarController.sol/interface.IDotnsRegistrarController.html">IDotnsRegistrarController</a></p>
 <p><strong>Title:</strong>
@@ -6471,7 +6471,7 @@ Normally, this function will use an xref:access.adoc[access control] modifier su
 <pre><code class="language-solidity">function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner;
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="idotnscontroller"><a class="header" href="#idotnscontroller">IDotnsController</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registrars/IDotnsController.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registrars/IDotnsController.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 IERC165</p>
 <p><strong>Title:</strong>
@@ -6485,7 +6485,7 @@ which concrete controller interface a given address implements.</p>
 <p><strong>Note:</strong>
 security-contact: admin@parity.io</p>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="idotnspopcontroller"><a class="header" href="#idotnspopcontroller">IDotnsPopController</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registrars/IDotnsPopController.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registrars/IDotnsPopController.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 <a href="contracts/registrars/IDotnsPopController.sol//contracts/registrars/IDotnsController.sol/interface.IDotnsController.html">IDotnsController</a></p>
 <p><strong>Title:</strong>
@@ -7374,7 +7374,7 @@ key. The member order is part of the ABI: the gateway pallet encodes <code>Devic
 }
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="idotnspopcontrollerlegacy"><a class="header" href="#idotnspopcontrollerlegacy">IDotnsPopControllerLegacy</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registrars/IDotnsPopControllerLegacy.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registrars/IDotnsPopControllerLegacy.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 IDotnsPopControllerLegacy</p>
 <p>Deprecated PoP controller entrypoints, kept with their original selectors for callers
@@ -7436,7 +7436,7 @@ reverts: InvalidPersonhoodLabel.</p>
 <pre><code class="language-solidity">error InvalidBaseLabel();
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="idotnspopgovernance"><a class="header" href="#idotnspopgovernance">IDotnsPopGovernance</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registrars/IDotnsPopGovernance.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registrars/IDotnsPopGovernance.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS PoP controller governance</p>
 <p>Governance calls on the PoP controller: revoking a name it issued, and evicting a
@@ -7549,7 +7549,7 @@ issue, or one already revoked.</p>
 <pre><code class="language-solidity">error NotPopIssued(bytes32 labelhash);
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="idotnspoplens"><a class="header" href="#idotnspoplens">IDotnsPopLens</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registrars/IDotnsPopLens.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registrars/IDotnsPopLens.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 IDotnsPopLens</p>
 <p>Read-only view over PoP identity data, composed from the controller, the registrar,
@@ -7756,7 +7756,7 @@ this precompile-free summary.</p>
 <tr><td><code>reservationLabelhash</code></td><td><code>bytes32</code></td><td>The personhood name the account holds a live reservation on, or zero when none.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="idotnsregistrar"><a class="header" href="#idotnsregistrar">IDotnsRegistrar</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registrars/IDotnsRegistrar.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registrars/IDotnsRegistrar.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 IERC721</p>
 <p><strong>Title:</strong>
@@ -8043,7 +8043,7 @@ those and nothing else. Every other name goes through @custom:function revoke.</
 <pre><code class="language-solidity">error NotSoulbound(uint256 tokenId);
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="idotnsregistrarcontroller"><a class="header" href="#idotnsregistrarcontroller">IDotnsRegistrarController</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registrars/IDotnsRegistrarController.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registrars/IDotnsRegistrarController.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 <a href="contracts/registrars/IDotnsRegistrarController.sol//contracts/registrars/IDotnsController.sol/interface.IDotnsController.html">IDotnsController</a></p>
 <p><strong>Title:</strong>
@@ -8340,7 +8340,7 @@ grant and never writes a reverse record.</p>
 <li><a href="contracts/registry/IDotnsRegistry.sol/interface.IDotnsRegistry.html">IDotnsRegistry</a></li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnsprotocolregistry-1"><a class="header" href="#dotnsprotocolregistry-1">DotnsProtocolRegistry</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registry/DotnsProtocolRegistry.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registry/DotnsProtocolRegistry.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="contracts/registry/DotnsProtocolRegistry.sol//contracts/utils/BootstrapOwnableUpgradeable.sol/abstract.BootstrapOwnableUpgradeable.html">BootstrapOwnableUpgradeable</a>, <a href="contracts/registry/DotnsProtocolRegistry.sol//contracts/registry/IDotnsProtocolRegistry.sol/interface.IDotnsProtocolRegistry.html">IDotnsProtocolRegistry</a></p>
 <p><strong>Title:</strong>
@@ -8592,7 +8592,7 @@ Normally, this function will use an xref:access.adoc[access control] modifier su
 <pre><code class="language-solidity">function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner;
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnsregistry-1"><a class="header" href="#dotnsregistry-1">DotnsRegistry</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registry/DotnsRegistry.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registry/DotnsRegistry.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="contracts/registry/DotnsRegistry.sol//contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, <a href="contracts/registry/DotnsRegistry.sol//contracts/registry/IDotnsRegistry.sol/interface.IDotnsRegistry.html">IDotnsRegistry</a></p>
 <p><strong>Title:</strong>
@@ -9203,7 +9203,7 @@ and a version reset to zero would bring back every record written under it.</li>
 }
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="idotnsprotocolregistry"><a class="header" href="#idotnsprotocolregistry">IDotnsProtocolRegistry</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registry/IDotnsProtocolRegistry.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registry/IDotnsProtocolRegistry.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 IDotnsProtocolRegistry</p>
 <p><strong>Author:</strong>
@@ -9401,7 +9401,7 @@ emits: ExpectedCodehashSet.</p>
 <tr><td><code>owner</code></td><td><code>address</code></td><td>The owner it still reports.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="idotnsregistry"><a class="header" href="#idotnsregistry">IDotnsRegistry</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/registry/IDotnsRegistry.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/registry/IDotnsRegistry.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 IDotnsRegistry</p>
 <p><strong>Author:</strong>
@@ -9965,7 +9965,7 @@ clears.</p>
 <li><a href="contracts/resolvers/IDotnsReverseResolver.sol/interface.IDotnsReverseResolver.html">IDotnsReverseResolver</a></li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnscontentresolver-1"><a class="header" href="#dotnscontentresolver-1">DotnsContentResolver</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/resolvers/DotnsContentResolver.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/resolvers/DotnsContentResolver.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="contracts/resolvers/DotnsContentResolver.sol//contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, ERC165Upgradeable, <a href="contracts/resolvers/DotnsContentResolver.sol//contracts/resolvers/IDotnsContentResolver.sol/interface.IDotnsContentResolver.html">IDotnsContentResolver</a></p>
 <p><strong>Title:</strong>
@@ -10046,9 +10046,16 @@ otherwise @custom:reverts NotAuthorised. Content hashes are opaque bytes (e.g. a
 CID); the resolver stores them as-is and never interprets the payload. An empty <code>hash</code>
 deletes the record: its storage is zeroed and the storage deposit released to the
 signer of the transaction. A non-empty <code>hash</code> records the current block for</p>
-<p><strong>Note:</strong>
-function: contenthashUpdatedAtBlock. Emits @custom:emits ContentHashUpdated on
-every successful write.</p>
+<p><strong>Notes:</strong></p>
+<ul>
+<li>
+<p>function: contenthashUpdatedAtBlock. Writing a hash longer than
+<code>DotnsConstants.MAX_VALUE_BYTES</code> @custom:reverts ValueTooLong. Emits</p>
+</li>
+<li>
+<p>emits: ContentHashUpdated on every successful write.</p>
+</li>
+</ul>
 <pre><code class="language-solidity">function setContenthash(bytes32 node, bytes calldata hash) external override;
 </code></pre>
 <p><strong>Parameters</strong></p>
@@ -10103,8 +10110,11 @@ otherwise @custom:reverts NotAuthorised. Text records are arbitrary key/value st
 (e.g. <code>avatar</code>, <code>url</code>, <code>description</code>). An empty <code>value</code> deletes the record: its storage
 is zeroed and the storage deposit released to the signer of the transaction. That also
 works for a key a clear has already hidden, which still holds storage until it is
-deleted. Emits @custom:emits TextUpdated and @custom:emits TextChanged on every
-successful write, a delete included.</p>
+deleted. Writing a key and value longer than <code>DotnsConstants.MAX_VALUE_BYTES</code>
+together @custom:reverts ValueTooLong; a delete is never capped. Emits</p>
+<p><strong>Note:</strong>
+emits: TextUpdated and @custom:emits TextChanged on every successful write, a
+delete included.</p>
 <pre><code class="language-solidity">function setText(bytes32 node, string calldata key, string calldata value) external override;
 </code></pre>
 <p><strong>Parameters</strong></p>
@@ -10261,7 +10271,7 @@ Normally, this function will use an xref:access.adoc[access control] modifier su
 <pre><code class="language-solidity">function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner;
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnspopresolver-1"><a class="header" href="#dotnspopresolver-1">DotnsPopResolver</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/resolvers/DotnsPopResolver.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/resolvers/DotnsPopResolver.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="contracts/resolvers/DotnsPopResolver.sol//contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, ERC165Upgradeable, <a href="contracts/resolvers/DotnsPopResolver.sol//contracts/resolvers/IDotnsPopResolver.sol/interface.IDotnsPopResolver.html">IDotnsPopResolver</a>, <a href="contracts/resolvers/DotnsPopResolver.sol//contracts/resolvers/IDotnsPopResolverClearing.sol/interface.IDotnsPopResolverClearing.html">IDotnsPopResolverClearing</a></p>
 <p><strong>Title:</strong>
@@ -10509,7 +10519,7 @@ Normally, this function will use an xref:access.adoc[access control] modifier su
 <pre><code class="language-solidity">function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner;
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnsresolver-1"><a class="header" href="#dotnsresolver-1">DotnsResolver</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/resolvers/DotnsResolver.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/resolvers/DotnsResolver.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="contracts/resolvers/DotnsResolver.sol//contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, ERC165Upgradeable, <a href="contracts/resolvers/DotnsResolver.sol//contracts/resolvers/IDotnsResolver.sol/interface.IDotnsResolver.html">IDotnsResolver</a></p>
 <p><strong>Title:</strong>
@@ -10659,7 +10669,7 @@ Normally, this function will use an xref:access.adoc[access control] modifier su
 <pre><code class="language-solidity">function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner;
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnsreverseresolver-1"><a class="header" href="#dotnsreverseresolver-1">DotnsReverseResolver</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/resolvers/DotnsReverseResolver.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/resolvers/DotnsReverseResolver.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="contracts/resolvers/DotnsReverseResolver.sol//contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, ERC165Upgradeable, <a href="contracts/resolvers/DotnsReverseResolver.sol//contracts/resolvers/IDotnsReverseResolver.sol/interface.IDotnsReverseResolver.html">IDotnsReverseResolver</a></p>
 <p><strong>Title:</strong>
@@ -10822,7 +10832,7 @@ Normally, this function will use an xref:access.adoc[access control] modifier su
 <pre><code class="language-solidity">function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner;
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="idotnscontentresolver"><a class="header" href="#idotnscontentresolver">IDotnsContentResolver</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/resolvers/IDotnsContentResolver.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/resolvers/IDotnsContentResolver.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Content Resolver</p>
 <p>Defines storage and retrieval for content hash, text records, and operator approvals for
@@ -10839,9 +10849,16 @@ otherwise @custom:reverts NotAuthorised. Content hashes are opaque bytes (e.g. a
 CID); the resolver stores them as-is and never interprets the payload. An empty <code>hash</code>
 deletes the record: its storage is zeroed and the storage deposit released to the
 signer of the transaction. A non-empty <code>hash</code> records the current block for</p>
-<p><strong>Note:</strong>
-function: contenthashUpdatedAtBlock. Emits @custom:emits ContentHashUpdated on
-every successful write.</p>
+<p><strong>Notes:</strong></p>
+<ul>
+<li>
+<p>function: contenthashUpdatedAtBlock. Writing a hash longer than
+<code>DotnsConstants.MAX_VALUE_BYTES</code> @custom:reverts ValueTooLong. Emits</p>
+</li>
+<li>
+<p>emits: ContentHashUpdated on every successful write.</p>
+</li>
+</ul>
 <pre><code class="language-solidity">function setContenthash(bytes32 node, bytes calldata hash) external;
 </code></pre>
 <p><strong>Parameters</strong></p>
@@ -10892,8 +10909,11 @@ otherwise @custom:reverts NotAuthorised. Text records are arbitrary key/value st
 (e.g. <code>avatar</code>, <code>url</code>, <code>description</code>). An empty <code>value</code> deletes the record: its storage
 is zeroed and the storage deposit released to the signer of the transaction. That also
 works for a key a clear has already hidden, which still holds storage until it is
-deleted. Emits @custom:emits TextUpdated and @custom:emits TextChanged on every
-successful write, a delete included.</p>
+deleted. Writing a key and value longer than <code>DotnsConstants.MAX_VALUE_BYTES</code>
+together @custom:reverts ValueTooLong; a delete is never capped. Emits</p>
+<p><strong>Note:</strong>
+emits: TextUpdated and @custom:emits TextChanged on every successful write, a
+delete included.</p>
 <pre><code class="language-solidity">function setText(bytes32 node, string calldata key, string calldata value) external;
 </code></pre>
 <p><strong>Parameters</strong></p>
@@ -11010,8 +11030,18 @@ public resolver's <code>TextChanged</code>, so tooling built for it reads this e
 <tr><td><code>node</code></td><td><code>bytes32</code></td><td>The node being modified.</td></tr>
 <tr><td><code>caller</code></td><td><code>address</code></td><td>The address attempting the modification.</td></tr>
 </tbody></table>
+</div>
+<h3 id="valuetoolong"><a class="header" href="#valuetoolong">ValueTooLong</a></h3>
+<p>Thrown when a content hash, or a text record's key and value together, are longer
+than <code>DotnsConstants.MAX_VALUE_BYTES</code>.</p>
+<pre><code class="language-solidity">error ValueTooLong(uint256 length);
+</code></pre>
+<p><strong>Parameters</strong></p>
+<div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>length</code></td><td><code>uint256</code></td><td>The length in bytes.</td></tr>
+</tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="idotnspopresolver"><a class="header" href="#idotnspopresolver">IDotnsPopResolver</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/resolvers/IDotnsPopResolver.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/resolvers/IDotnsPopResolver.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 IDotnsPopResolver</p>
 <p>Resolver for per-name records produced by the dotNS gateway pallet.</p>
@@ -11170,7 +11200,7 @@ been linked to a personhood name.</p>
 <tr><td><code>length</code></td><td><code>uint256</code></td><td>The length of the payload that was rejected.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="idotnspopresolverclearing"><a class="header" href="#idotnspopresolverclearing">IDotnsPopResolverClearing</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/resolvers/IDotnsPopResolverClearing.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/resolvers/IDotnsPopResolverClearing.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS PoP resolver clearing</p>
 <p>Removes the records the PoP flow keeps for a name: its chat key and its device link.</p>
@@ -11206,7 +11236,7 @@ each personhood name that loses its link.</p>
 <tr><td><code>deviceLabelhash</code></td><td><code>bytes32</code></td><td>Labelhash of the device name at <code>node</code>, or zero when <code>node</code> is a personhood name.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="idotnsresolver"><a class="header" href="#idotnsresolver">IDotnsResolver</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/resolvers/IDotnsResolver.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/resolvers/IDotnsResolver.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Resolver</p>
 <p>Defines forward-resolution address records for dotNS nodes.</p>
@@ -11270,7 +11300,7 @@ even though the bytes written before stay in storage.</p>
 <tr><td><code>caller</code></td><td><code>address</code></td><td>The address attempting the modification.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="idotnsreverseresolver"><a class="header" href="#idotnsreverseresolver">IDotnsReverseResolver</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/resolvers/IDotnsReverseResolver.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/resolvers/IDotnsReverseResolver.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Reverse Resolver</p>
 <p>Interface for writing and reading reverse name records for addresses.</p>
@@ -11369,7 +11399,7 @@ when the address no longer owns the name pointed to by the stored record.</p>
 <li><a href="contracts/store/UserStore.sol/contract.UserStore.html">UserStore</a></li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="idotnsstore"><a class="header" href="#idotnsstore">IDotnsStore</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/store/IDotnsStore.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/store/IDotnsStore.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 IDotnsStore</p>
 <p>Baseline interface implemented by every per-user dotNS store.</p>
@@ -11394,7 +11424,7 @@ and immutable thereafter.</p>
 <tr><td><code>owner_</code></td><td><code>address</code></td><td>The bound user address.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="ilabelstore"><a class="header" href="#ilabelstore">ILabelStore</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/store/ILabelStore.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/store/ILabelStore.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 <a href="contracts/store/ILabelStore.sol//contracts/store/IDotnsStore.sol/interface.IDotnsStore.html">IDotnsStore</a></p>
 <p><strong>Title:</strong>
@@ -11546,14 +11576,15 @@ function: getLabelhashAt.</p>
 <p>Paginated read returning just the stored labels, in insertion order.</p>
 <p>Bulk read of the store's ownership history, every label the owner has held, including
 ones since transferred or released; check current ownership on the registry. Callers
-never need to touch labelhashes. Length is <code>min(limit, getLabelCount() - offset)</code>;
-<code>offset &gt;= getLabelCount()</code> returns an empty array (not a revert).</p>
+never need to touch labelhashes. Length is
+<code>min(limit, MAX_PAGE_SIZE, getLabelCount() - offset)</code>; <code>offset &gt;= getLabelCount()</code>
+returns an empty array (not a revert).</p>
 <pre><code class="language-solidity">function getLabels(uint256 offset, uint256 limit) external view returns (string[] memory labels);
 </code></pre>
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -11577,7 +11608,7 @@ function: getLabels; same indices map to the same entries.</p>
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -11647,7 +11678,7 @@ for the same labelhash fails with this error regardless of caller or session.</p
 <tr><td><code>labelhash</code></td><td><code>bytes32</code></td><td>The conflicting labelhash.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="istorefactory"><a class="header" href="#istorefactory">IStoreFactory</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/store/IStoreFactory.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/store/IStoreFactory.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 IStoreFactory</p>
 <p>Interface for the dotNS per-user store factory.</p>
@@ -11743,7 +11774,7 @@ freshly initialised proxy must report <code>user</code> as its owner, otherwise<
 <h3 id="getlabelstores"><a class="header" href="#getlabelstores">getLabelStores</a></h3>
 <p>Paginated enumeration over every <code>LabelStore</code> proxy ever deployed.</p>
 <p>Insertion order of <code>deployLabelStoreFor</code> calls. <code>offset &gt;= getLabelStoreCount()</code>
-returns an empty array; result length is <code>min(limit, count - offset)</code>.</p>
+returns an empty array; result length is <code>min(limit, MAX_PAGE_SIZE, count - offset)</code>.</p>
 <pre><code class="language-solidity">function getLabelStores(
     uint256 offset,
     uint256 limit
@@ -11755,7 +11786,7 @@ returns an empty array; result length is <code>min(limit, count - offset)</code>
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -11835,7 +11866,7 @@ initialised proxy must report <code>msg.sender</code> as its owner, otherwise</p
 <h3 id="getuserstores"><a class="header" href="#getuserstores">getUserStores</a></h3>
 <p>Paginated enumeration over every <code>UserStore</code> proxy ever claimed.</p>
 <p>Insertion order of <code>claimUserStore</code> calls. <code>offset &gt;= getUserStoreCount()</code>
-returns an empty array; result length is <code>min(limit, count - offset)</code>.</p>
+returns an empty array; result length is <code>min(limit, MAX_PAGE_SIZE, count - offset)</code>.</p>
 <pre><code class="language-solidity">function getUserStores(
     uint256 offset,
     uint256 limit
@@ -11847,7 +11878,7 @@ returns an empty array; result length is <code>min(limit, count - offset)</code>
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -11973,7 +12004,7 @@ upgrade.</p>
 <pre><code class="language-solidity">error ImplementationBindingMismatch();
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="iuserstore"><a class="header" href="#iuserstore">IUserStore</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/store/IUserStore.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/store/IUserStore.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 <a href="contracts/store/IUserStore.sol//contracts/store/IDotnsStore.sol/interface.IDotnsStore.html">IDotnsStore</a></p>
 <p><strong>Title:</strong>
@@ -12019,8 +12050,9 @@ security-contact: admin@parity.io</p>
 <h3 id="setvalue"><a class="header" href="#setvalue">setValue</a></h3>
 <p>Sets the current value for <code>key</code>.</p>
 <p>Callable only by the bound owner; any other caller @custom:reverts NotOwner.
-<code>key</code> must be non-zero, otherwise @custom:reverts InvalidKey. If a non-empty
-prior value existed it is pushed into the per-key history list with
+<code>key</code> must be non-zero, otherwise @custom:reverts InvalidKey, and <code>value</code> at most
+<code>DotnsConstants.MAX_VALUE_BYTES</code> long, otherwise @custom:reverts ValueTooLong.
+If a non-empty prior value existed it is pushed into the per-key history list with
 <code>block.timestamp</code>; empty prior values produce no history entry. Emits</p>
 <p><strong>Note:</strong>
 emits: ValueSet on every successful write.</p>
@@ -12092,7 +12124,8 @@ emits: ValueSet on every successful write.</p>
 <h3 id="gethistory"><a class="header" href="#gethistory">getHistory</a></h3>
 <p>Paginated read over the per-key history list.</p>
 <p><code>offset &gt;= getHistoryCount(key)</code> returns an empty array. Length is
-<code>min(limit, getHistoryCount(key) - offset)</code>.</p>
+<code>min(limit, MAX_PAGE_SIZE, getHistoryCount(key) - offset)</code>. pallet-revive returns at
+most 128 KiB from a call, so a key holding large values needs a smaller <code>limit</code>.</p>
 <pre><code class="language-solidity">function getHistory(
     bytes32 key,
     uint256 offset,
@@ -12106,7 +12139,7 @@ emits: ValueSet on every successful write.</p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>key</code></td><td><code>bytes32</code></td><td>The key to read.</td></tr>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -12140,13 +12173,13 @@ emits: ValueSet on every successful write.</p>
 <h3 id="getkeys"><a class="header" href="#getkeys">getKeys</a></h3>
 <p>Paginated read over the insertion-order key list.</p>
 <p><code>offset &gt;= getKeyCount()</code> returns an empty array. Length is
-<code>min(limit, getKeyCount() - offset)</code>.</p>
+<code>min(limit, MAX_PAGE_SIZE, getKeyCount() - offset)</code>.</p>
 <pre><code class="language-solidity">function getKeys(uint256 offset, uint256 limit) external view returns (bytes32[] memory keys);
 </code></pre>
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -12189,6 +12222,15 @@ emits: ValueSet on every successful write.</p>
 <p>Thrown when <code>setValue</code> is called with a zero key.</p>
 <pre><code class="language-solidity">error InvalidKey();
 </code></pre>
+<h3 id="valuetoolong-1"><a class="header" href="#valuetoolong-1">ValueTooLong</a></h3>
+<p>Thrown when a value is longer than <code>DotnsConstants.MAX_VALUE_BYTES</code>.</p>
+<pre><code class="language-solidity">error ValueTooLong(uint256 length);
+</code></pre>
+<p><strong>Parameters</strong></p>
+<div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>length</code></td><td><code>uint256</code></td><td>The value's length in bytes.</td></tr>
+</tbody></table>
+</div>
 <h3 id="invalidprotocolregistry-2"><a class="header" href="#invalidprotocolregistry-2">InvalidProtocolRegistry</a></h3>
 <p>Thrown when a zero protocol registry is supplied at initialisation.</p>
 <pre><code class="language-solidity">error InvalidProtocolRegistry(address protocolRegistry);
@@ -12208,7 +12250,7 @@ snapshotted. @param value The prior value that was just superseded.</p>
 <tr><td><code>timestamp</code></td><td><code>uint256</code></td><td>Block timestamp at the moment of supersession.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="labelstore"><a class="header" href="#labelstore">LabelStore</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/store/LabelStore.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/store/LabelStore.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, <a href="contracts/store/LabelStore.sol//contracts/store/ILabelStore.sol/interface.ILabelStore.html">ILabelStore</a></p>
 <p><strong>Title:</strong>
@@ -12409,8 +12451,9 @@ function: getLabelhashAt.</p>
 <p>Paginated read returning just the stored labels, in insertion order.</p>
 <p>Bulk read of the store's ownership history, every label the owner has held, including
 ones since transferred or released; check current ownership on the registry. Callers
-never need to touch labelhashes. Length is <code>min(limit, getLabelCount() - offset)</code>;
-<code>offset &gt;= getLabelCount()</code> returns an empty array (not a revert).</p>
+never need to touch labelhashes. Length is
+<code>min(limit, MAX_PAGE_SIZE, getLabelCount() - offset)</code>; <code>offset &gt;= getLabelCount()</code>
+returns an empty array (not a revert).</p>
 <pre><code class="language-solidity">function getLabels(
     uint256 offset,
     uint256 limit
@@ -12423,7 +12466,7 @@ never need to touch labelhashes. Length is <code>min(limit, getLabelCount() - of
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -12448,7 +12491,7 @@ function: getLabels; same indices map to the same entries.</p>
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -12475,7 +12518,7 @@ registry.</p>
 <pre><code class="language-solidity">function _onlyAuthorisedProtocol() internal view;
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="storefactory"><a class="header" href="#storefactory">StoreFactory</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/store/StoreFactory.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/store/StoreFactory.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="contracts/store/StoreFactory.sol//contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, <a href="contracts/store/StoreFactory.sol//contracts/store/IStoreFactory.sol/interface.IStoreFactory.html">IStoreFactory</a></p>
 <p><strong>Title:</strong>
@@ -12627,7 +12670,7 @@ freshly initialised proxy must report <code>user</code> as its owner, otherwise<
 <h3 id="getlabelstores-1"><a class="header" href="#getlabelstores-1">getLabelStores</a></h3>
 <p>Paginated enumeration over every <code>LabelStore</code> proxy ever deployed.</p>
 <p>Insertion order of <code>deployLabelStoreFor</code> calls. <code>offset &gt;= getLabelStoreCount()</code>
-returns an empty array; result length is <code>min(limit, count - offset)</code>.</p>
+returns an empty array; result length is <code>min(limit, MAX_PAGE_SIZE, count - offset)</code>.</p>
 <pre><code class="language-solidity">function getLabelStores(
     uint256 offset,
     uint256 limit
@@ -12640,7 +12683,7 @@ returns an empty array; result length is <code>min(limit, count - offset)</code>
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -12723,7 +12766,7 @@ initialised proxy must report <code>msg.sender</code> as its owner, otherwise</p
 <h3 id="getuserstores-1"><a class="header" href="#getuserstores-1">getUserStores</a></h3>
 <p>Paginated enumeration over every <code>UserStore</code> proxy ever claimed.</p>
 <p>Insertion order of <code>claimUserStore</code> calls. <code>offset &gt;= getUserStoreCount()</code>
-returns an empty array; result length is <code>min(limit, count - offset)</code>.</p>
+returns an empty array; result length is <code>min(limit, MAX_PAGE_SIZE, count - offset)</code>.</p>
 <pre><code class="language-solidity">function getUserStores(
     uint256 offset,
     uint256 limit
@@ -12736,7 +12779,7 @@ returns an empty array; result length is <code>min(limit, count - offset)</code>
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -12835,7 +12878,7 @@ Normally, this function will use an xref:access.adoc[access control] modifier su
 <tr><td><code>slice</code></td><td><code>address[]</code></td><td>Result slice; empty when <code>offset &gt;= source.length</code>.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="userstore"><a class="header" href="#userstore">UserStore</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/store/UserStore.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/store/UserStore.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, <a href="contracts/store/UserStore.sol//contracts/store/IUserStore.sol/interface.IUserStore.html">IUserStore</a></p>
 <p><strong>Title:</strong>
@@ -12918,8 +12961,9 @@ reverts: InvalidUser. <code>protocolRegistry_</code> must be non-zero, otherwise
 <h3 id="setvalue-1"><a class="header" href="#setvalue-1">setValue</a></h3>
 <p>Sets the current value for <code>key</code>.</p>
 <p>Callable only by the bound owner; any other caller @custom:reverts NotOwner.
-<code>key</code> must be non-zero, otherwise @custom:reverts InvalidKey. If a non-empty
-prior value existed it is pushed into the per-key history list with
+<code>key</code> must be non-zero, otherwise @custom:reverts InvalidKey, and <code>value</code> at most
+<code>DotnsConstants.MAX_VALUE_BYTES</code> long, otherwise @custom:reverts ValueTooLong.
+If a non-empty prior value existed it is pushed into the per-key history list with
 <code>block.timestamp</code>; empty prior values produce no history entry. Emits</p>
 <p><strong>Note:</strong>
 emits: ValueSet on every successful write.</p>
@@ -13009,7 +13053,8 @@ and immutable thereafter.</p>
 <h3 id="gethistory-1"><a class="header" href="#gethistory-1">getHistory</a></h3>
 <p>Paginated read over the per-key history list.</p>
 <p><code>offset &gt;= getHistoryCount(key)</code> returns an empty array. Length is
-<code>min(limit, getHistoryCount(key) - offset)</code>.</p>
+<code>min(limit, MAX_PAGE_SIZE, getHistoryCount(key) - offset)</code>. pallet-revive returns at
+most 128 KiB from a call, so a key holding large values needs a smaller <code>limit</code>.</p>
 <pre><code class="language-solidity">function getHistory(
     bytes32 key,
     uint256 offset,
@@ -13024,7 +13069,7 @@ and immutable thereafter.</p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>key</code></td><td><code>bytes32</code></td><td>The key to read.</td></tr>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -13058,7 +13103,7 @@ and immutable thereafter.</p>
 <h3 id="getkeys-1"><a class="header" href="#getkeys-1">getKeys</a></h3>
 <p>Paginated read over the insertion-order key list.</p>
 <p><code>offset &gt;= getKeyCount()</code> returns an empty array. Length is
-<code>min(limit, getKeyCount() - offset)</code>.</p>
+<code>min(limit, MAX_PAGE_SIZE, getKeyCount() - offset)</code>.</p>
 <pre><code class="language-solidity">function getKeys(
     uint256 offset,
     uint256 limit
@@ -13071,7 +13116,7 @@ and immutable thereafter.</p>
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -13115,7 +13160,7 @@ answers with the same "never declared" empty string instead of reverting.</p>
 <li><a href="contracts/utils/WhitelistUtils.sol/library.WhitelistUtils.html">WhitelistUtils</a></li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="bootstrapownableupgradeable"><a class="header" href="#bootstrapownableupgradeable">BootstrapOwnableUpgradeable</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/utils/BootstrapOwnableUpgradeable.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/utils/BootstrapOwnableUpgradeable.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 OwnableUpgradeable</p>
 <p><strong>Title:</strong>
@@ -13183,7 +13228,7 @@ Once the owner is renounced, <code>owner()</code> is zero and no account passes.
 <pre><code class="language-solidity">error RenounceRequiresRoot();
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnsconstants"><a class="header" href="#dotnsconstants">DotnsConstants</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/utils/DotnsConstants.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/utils/DotnsConstants.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Constants</p>
 <p>Protocol-level invariants shared across dotNS contracts.</p>
@@ -13260,6 +13305,13 @@ the runtime value via <code>updateCooldown</code> rather than rebuilding consume
 <p>Shared ceiling for paginated reads: a view clamps its returned array to this figure,
 and callers page through larger sets with <code>offset</code>.</p>
 <pre><code class="language-solidity">uint256 internal constant MAX_PAGE_SIZE = 200
+</code></pre>
+<h3 id="max_value_bytes"><a class="header" href="#max_value_bytes">MAX_VALUE_BYTES</a></h3>
+<p>Largest value, in bytes, a store or resolver write accepts.</p>
+<p>pallet-revive rejects an event whose data exceeds 64 KiB, and every such write emits
+its value, so a larger value would fail with an empty revert on Asset Hub. A text
+record counts its key and value together.</p>
+<pre><code class="language-solidity">uint256 internal constant MAX_VALUE_BYTES = 32 * 1024
 </code></pre>
 <h3 id="min_label_length"><a class="header" href="#min_label_length">MIN_LABEL_LENGTH</a></h3>
 <p>Shortest label, in bytes, a registration controller mints.</p>
@@ -13470,7 +13522,7 @@ here is missing from the list.</p>
 <tr><td><code>keys</code></td><td><code>bytes32[]</code></td><td>The well-known keys, in declaration order.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="labelutils"><a class="header" href="#labelutils">LabelUtils</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/utils/LabelUtils.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/utils/LabelUtils.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Label Utilities Library</p>
 <p>Canonical keccak labelhash and namehash helpers shared by every dotNS contract that
@@ -13587,7 +13639,7 @@ an empty return as a "do not trust this record" signal.</p>
 <tr><td><code>fullName</code></td><td><code>string</code></td><td>Stored full name to strip.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="multicall3-2"><a class="header" href="#multicall3-2">Multicall3</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/utils/Multicall3.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/utils/Multicall3.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 Multicall3</p>
 <p><strong>Authors:</strong>
@@ -13791,7 +13843,7 @@ Michael Elliot, Joshua Levine, Nick Johnson, Andreas Bigger, Matt Solomon</p>
 }
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="protocolownedupgradeable"><a class="header" href="#protocolownedupgradeable">ProtocolOwnedUpgradeable</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/utils/ProtocolOwnedUpgradeable.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/utils/ProtocolOwnedUpgradeable.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 ProtocolOwnedUpgradeable</p>
 <p>Governance gate for an upgradeable dotNS contract whose bootstrap owner is the owner of
@@ -13897,8 +13949,19 @@ would have no bootstrap owner.</p>
 is already under way; only Root can.</p>
 <pre><code class="language-solidity">error MaintainerNotAllowed();
 </code></pre>
+<h2 id="structs-11"><a class="header" href="#structs-11">Structs</a></h2>
+<h3 id="retiredownablestorage"><a class="header" href="#retiredownablestorage">RetiredOwnableStorage</a></h3>
+<p>The <code>OwnableUpgradeable</code> namespace an upgraded proxy still holds its old owner in.</p>
+<p>Declared and never read, so storage-layout checks keep the namespace in place across
+upgrades.</p>
+<p><strong>Note:</strong>
+storage-location: erc7201:openzeppelin.storage.Ownable</p>
+<pre><code class="language-solidity">struct RetiredOwnableStorage {
+    address _owner;
+}
+</code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="registrationutils"><a class="header" href="#registrationutils">RegistrationUtils</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/utils/RegistrationUtils.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/utils/RegistrationUtils.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Registration Utilities Library</p>
 <p>Single canonical implementation of the "mint + forward-registry + store-write"
@@ -13981,7 +14044,7 @@ conventions change, the change lands here.</p>
     view
     returns (Siblings memory siblings);
 </code></pre>
-<h2 id="structs-11"><a class="header" href="#structs-11">Structs</a></h2>
+<h2 id="structs-12"><a class="header" href="#structs-12">Structs</a></h2>
 <h3 id="registrationcontext"><a class="header" href="#registrationcontext">RegistrationContext</a></h3>
 <p>Inputs describing a single name registration.</p>
 <p>Passed as a struct so callers do not have to thread a growing positional
@@ -14016,7 +14079,7 @@ callers; kept in memory for the lifetime of one <code>registerAndStore</code>.</
 }
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="storeauth"><a class="header" href="#storeauth">StoreAuth</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/utils/StoreAuth.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/utils/StoreAuth.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 StoreAuth</p>
 <p>Decides which protocol components may act on a user's store.</p>
@@ -14070,7 +14133,7 @@ controller on a registration or a gateway name, and the registry on a subname.</
 <tr><td><code>authorised</code></td><td><code>bool</code></td><td>True if <code>caller</code> is the registrar, an authorised controller, or the registry.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="storeutils"><a class="header" href="#storeutils">StoreUtils</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/utils/StoreUtils.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/utils/StoreUtils.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Store Utilities Library</p>
 <p>Canonical helpers for protocol writes into per-user <code>LabelStore</code> instances.</p>
@@ -14143,7 +14206,7 @@ re-registration by a previous holder, and a transfer back to one, working.</p>
 <tr><td><code>existing</code></td><td><code>string</code></td><td>The label already stored under <code>labelhash</code>.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="stringutils"><a class="header" href="#stringutils">StringUtils</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/utils/StringUtils.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/utils/StringUtils.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 String Utilities Library</p>
 <p>Provides string manipulation utilities for dotNS contracts.</p>
@@ -14446,7 +14509,7 @@ Useful for converting short strings stored in bytes32 back to string type.</p>
 <tr><td><code>&lt;none&gt;</code></td><td><code>string</code></td><td>The extracted string (up to 32 characters).</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="subnodeutils"><a class="header" href="#subnodeutils">SubnodeUtils</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/utils/SubnodeUtils.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/utils/SubnodeUtils.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Subnode Utilities Library</p>
 <p>General-purpose helpers for registering names that live as subnodes of another name,
@@ -14545,7 +14608,7 @@ never treated as the caller's parent. The caller then records each subname throu
 <tr><td><code>parentNode</code></td><td><code>bytes32</code></td><td>Node of a single label registered directly under the TLD.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="systemutils"><a class="header" href="#systemutils">SystemUtils</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/utils/SystemUtils.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/utils/SystemUtils.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 SystemUtils</p>
 <p>Shared access to revive's System precompile for dotNS contracts.</p>
@@ -14583,7 +14646,7 @@ branch, so a failing call cannot grant Root.</p>
 <tr><td><code>root</code></td><td><code>bool</code></td><td>True when the precompile answers that the immediate caller is Root.</td></tr>
 </tbody></table>
 </div><div style="break-before: page; page-break-before: always;"></div><h1 id="whitelistutils"><a class="header" href="#whitelistutils">WhitelistUtils</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/utils/WhitelistUtils.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/utils/WhitelistUtils.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 WhitelistUtils</p>
 <p>Shared read of the name whitelist's grants for the dotNS controllers.</p>
@@ -14621,7 +14684,7 @@ address. Reads by node, so the whitelist makes no TLD lookup of its own.</p>
 <li><a href="contracts/whitelist/IDotnsNameWhitelist.sol/interface.IDotnsNameWhitelist.html">IDotnsNameWhitelist</a></li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="dotnsnamewhitelist"><a class="header" href="#dotnsnamewhitelist">DotnsNameWhitelist</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/whitelist/DotnsNameWhitelist.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/whitelist/DotnsNameWhitelist.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="contracts/whitelist/DotnsNameWhitelist.sol//contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, ERC165Upgradeable, <a href="contracts/whitelist/DotnsNameWhitelist.sol//contracts/whitelist/IDotnsNameWhitelist.sol/interface.IDotnsNameWhitelist.html">IDotnsNameWhitelist</a></p>
 <p><strong>Title:</strong>
@@ -15469,7 +15532,7 @@ Normally, this function will use an xref:access.adoc[access control] modifier su
 <pre><code class="language-solidity">function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner;
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div><h1 id="idotnsnamewhitelist"><a class="header" href="#idotnsnamewhitelist">IDotnsNameWhitelist</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/whitelist/IDotnsNameWhitelist.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/whitelist/IDotnsNameWhitelist.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 IDotnsNameWhitelist</p>
 <p>Interface for the pre-launch name whitelist. A name is Open until governance either
@@ -16250,7 +16313,7 @@ included, can make them.</p>
 <p>Thrown when <code>grantNames</code> is passed more than <code>maxGrantBatch</code> labels.</p>
 <pre><code class="language-solidity">error TooManyLabels();
 </code></pre>
-<h2 id="structs-12"><a class="header" href="#structs-12">Structs</a></h2>
+<h2 id="structs-13"><a class="header" href="#structs-13">Structs</a></h2>
 <h3 id="claim"><a class="header" href="#claim">Claim</a></h3>
 <p>A claim by one beneficiary on one name.</p>
 <p><code>user</code>, <code>status</code> and <code>requestedAt</code> co-locate in one storage slot; <code>submitter</code> takes the

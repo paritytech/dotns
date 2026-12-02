@@ -180,7 +180,7 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="dotnsconstants"><a class="header" href="#dotnsconstants">DotnsConstants</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/utils/DotnsConstants.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/utils/DotnsConstants.sol">Git Source</a></p>
 <p><strong>Title:</strong>
 dotNS Constants</p>
 <p>Protocol-level invariants shared across dotNS contracts.</p>
@@ -257,6 +257,13 @@ the runtime value via <code>updateCooldown</code> rather than rebuilding consume
 <p>Shared ceiling for paginated reads: a view clamps its returned array to this figure,
 and callers page through larger sets with <code>offset</code>.</p>
 <pre><code class="language-solidity">uint256 internal constant MAX_PAGE_SIZE = 200
+</code></pre>
+<h3 id="max_value_bytes"><a class="header" href="#max_value_bytes">MAX_VALUE_BYTES</a></h3>
+<p>Largest value, in bytes, a store or resolver write accepts.</p>
+<p>pallet-revive rejects an event whose data exceeds 64 KiB, and every such write emits
+its value, so a larger value would fail with an empty revert on Asset Hub. A text
+record counts its key and value together.</p>
+<pre><code class="language-solidity">uint256 internal constant MAX_VALUE_BYTES = 32 * 1024
 </code></pre>
 <h3 id="min_label_length"><a class="header" href="#min_label_length">MIN_LABEL_LENGTH</a></h3>
 <p>Shortest label, in bytes, a registration controller mints.</p>

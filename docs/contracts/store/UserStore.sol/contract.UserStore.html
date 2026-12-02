@@ -180,7 +180,7 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="userstore"><a class="header" href="#userstore">UserStore</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/09bc587ae5a450b3df36ffc0a476c96cae676217/contracts/store/UserStore.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/550e0b03704fda6ec7fc2c3f5f25b01e31898ca1/contracts/store/UserStore.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, <a href="/contracts/store/IUserStore.sol/interface.IUserStore.html">IUserStore</a></p>
 <p><strong>Title:</strong>
@@ -263,8 +263,9 @@ reverts: InvalidUser. <code>protocolRegistry_</code> must be non-zero, otherwise
 <h3 id="setvalue"><a class="header" href="#setvalue">setValue</a></h3>
 <p>Sets the current value for <code>key</code>.</p>
 <p>Callable only by the bound owner; any other caller @custom:reverts NotOwner.
-<code>key</code> must be non-zero, otherwise @custom:reverts InvalidKey. If a non-empty
-prior value existed it is pushed into the per-key history list with
+<code>key</code> must be non-zero, otherwise @custom:reverts InvalidKey, and <code>value</code> at most
+<code>DotnsConstants.MAX_VALUE_BYTES</code> long, otherwise @custom:reverts ValueTooLong.
+If a non-empty prior value existed it is pushed into the per-key history list with
 <code>block.timestamp</code>; empty prior values produce no history entry. Emits</p>
 <p><strong>Note:</strong>
 emits: ValueSet on every successful write.</p>
@@ -354,7 +355,8 @@ and immutable thereafter.</p>
 <h3 id="gethistory"><a class="header" href="#gethistory">getHistory</a></h3>
 <p>Paginated read over the per-key history list.</p>
 <p><code>offset &gt;= getHistoryCount(key)</code> returns an empty array. Length is
-<code>min(limit, getHistoryCount(key) - offset)</code>.</p>
+<code>min(limit, MAX_PAGE_SIZE, getHistoryCount(key) - offset)</code>. pallet-revive returns at
+most 128 KiB from a call, so a key holding large values needs a smaller <code>limit</code>.</p>
 <pre><code class="language-solidity">function getHistory(
     bytes32 key,
     uint256 offset,
@@ -369,7 +371,7 @@ and immutable thereafter.</p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>key</code></td><td><code>bytes32</code></td><td>The key to read.</td></tr>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
@@ -403,7 +405,7 @@ and immutable thereafter.</p>
 <h3 id="getkeys"><a class="header" href="#getkeys">getKeys</a></h3>
 <p>Paginated read over the insertion-order key list.</p>
 <p><code>offset &gt;= getKeyCount()</code> returns an empty array. Length is
-<code>min(limit, getKeyCount() - offset)</code>.</p>
+<code>min(limit, MAX_PAGE_SIZE, getKeyCount() - offset)</code>.</p>
 <pre><code class="language-solidity">function getKeys(
     uint256 offset,
     uint256 limit
@@ -416,7 +418,7 @@ and immutable thereafter.</p>
 <p><strong>Parameters</strong></p>
 <div class="table-wrapper"><table><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>offset</code></td><td><code>uint256</code></td><td>Start index.</td></tr>
-<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return.</td></tr>
+<tr><td><code>limit</code></td><td><code>uint256</code></td><td>Maximum entries to return, at most <code>DotnsConstants.MAX_PAGE_SIZE</code>.</td></tr>
 </tbody></table>
 </div>
 <p><strong>Returns</strong></p>
