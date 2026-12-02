@@ -35,11 +35,12 @@ contract DotnsNameEscrow is
     IDotnsNameEscrowRevocation,
     IDotnsNameEscrowGovernance
 {
-    /// @notice Maximum page size for releasedTokens pagination.
-    uint256 public constant MAX_RELEASED_PAGE_SIZE = 200;
+    /// @notice Maximum page size for releasedTokens pagination: the shared page ceiling.
+    uint256 public constant MAX_RELEASED_PAGE_SIZE = DotnsConstants.MAX_PAGE_SIZE;
 
-    /// @notice Maximum page size for pendingRefunds pagination and batch claims.
-    uint256 public constant MAX_REFUND_PAGE_SIZE = 200;
+    /// @notice Maximum page size for pendingRefunds pagination and batch claims: the shared page
+    /// ceiling.
+    uint256 public constant MAX_REFUND_PAGE_SIZE = DotnsConstants.MAX_PAGE_SIZE;
 
     /// @notice Upper bound on the configurable release-cooldown.
     /// @dev The cooldown gates only the release-to-withdraw delay, not the long-lived deposit lock
