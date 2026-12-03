@@ -414,6 +414,82 @@ contract DotnsPopControllerEntrypointsTests is BaseDotns {
         assertEq(back, leonardo);
     }
 
+    function test_leaving_from_the_back_frees_the_holes_in_front() public {
+        bytes32 labelhash = keccak256(bytes(PERSONHOOD_LABEL_A));
+        _rootReservePersonhoodName(
+            IDotnsPopController.PersonhoodNameReservation({user: tiago, label: PERSONHOOD_LABEL_A})
+        );
+        _rootReservePersonhoodName(
+            IDotnsPopController.PersonhoodNameReservation({user: ed, label: PERSONHOOD_LABEL_A})
+        );
+        _rootReservePersonhoodName(
+            IDotnsPopController.PersonhoodNameReservation({
+                user: leonardo, label: PERSONHOOD_LABEL_A
+            })
+        );
+
+        vm.prank(ed);
+        dotnsPopController.relinquishReservation();
+        vm.prank(leonardo);
+        dotnsPopController.relinquishReservation();
+
+        (uint64 head, uint64 tail) = dotnsPopController.reservationMeta(labelhash);
+        assertEq(tail - head, 1);
+        (address front,) = dotnsPopController.reservationEntry(labelhash, head);
+        assertEq(front, tiago);
+    }
+
+    function test_leaving_from_the_back_frees_at_most_the_step_cap_of_holes() public {
+        bytes32 labelhash = keccak256(bytes(PERSONHOOD_LABEL_A));
+        uint256 holes = dotnsPopController.MAX_QUEUE_STEPS_PER_CALL() + 2;
+        _rootReservePersonhoodName(
+            IDotnsPopController.PersonhoodNameReservation({user: tiago, label: PERSONHOOD_LABEL_A})
+        );
+        address[] memory leavers = new address[](holes);
+        for (uint256 i; i < holes; ++i) {
+            leavers[i] = makeAddr(string.concat("leaver", vm.toString(i)));
+            _rootReservePersonhoodName(
+                IDotnsPopController.PersonhoodNameReservation({
+                    user: leavers[i], label: PERSONHOOD_LABEL_A
+                })
+            );
+        }
+        _rootReservePersonhoodName(
+            IDotnsPopController.PersonhoodNameReservation({user: ed, label: PERSONHOOD_LABEL_A})
+        );
+        for (uint256 i; i < holes; ++i) {
+            vm.prank(leavers[i]);
+            dotnsPopController.relinquishReservation();
+        }
+
+        vm.prank(ed);
+        dotnsPopController.relinquishReservation();
+
+        (uint64 head, uint64 tail) = dotnsPopController.reservationMeta(labelhash);
+        assertEq(tail - head, 1 + holes - dotnsPopController.MAX_QUEUE_STEPS_PER_CALL());
+    }
+
+    function test_leaving_from_the_back_stops_above_an_emptied_front() public {
+        bytes32 labelhash = keccak256(bytes(PERSONHOOD_LABEL_A));
+        _rootReservePersonhoodName(
+            IDotnsPopController.PersonhoodNameReservation({user: tiago, label: PERSONHOOD_LABEL_A})
+        );
+        _rootReservePersonhoodName(
+            IDotnsPopController.PersonhoodNameReservation({user: ed, label: PERSONHOOD_LABEL_A})
+        );
+        _rootReservePersonhoodName(
+            IDotnsPopController.PersonhoodNameReservation({user: tiago, label: PERSONHOOD_LABEL_B})
+        );
+
+        vm.prank(ed);
+        dotnsPopController.relinquishReservation();
+
+        (uint64 head, uint64 tail) = dotnsPopController.reservationMeta(labelhash);
+        assertEq(tail - head, 1);
+        (address front,) = dotnsPopController.reservationEntry(labelhash, head);
+        assertEq(front, address(0));
+    }
+
     // Helpers
 
     function _combined(

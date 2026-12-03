@@ -1038,9 +1038,10 @@ contract DotnsPopController is
     /// entries from there, the emptied entry among them, and moves PopRules to the next user with
     /// an active reservation or releases it when none is left. Otherwise the front and PopRules
     /// stay unchanged. When it was the back of the queue behind the front, the back moves down past
-    /// it, so leaving from the back frees its place instead of leaving a hole: an account alone at
-    /// the back cannot fill a queue by joining and leaving it. Holes left behind entries other
-    /// accounts added later still count toward capacity until the front passes them. Emits nothing
+    /// it and past up to `MAX_QUEUE_STEPS_PER_CALL` empty slots below it, stopping above the
+    /// front, so leaving from the back frees its place: an account alone at the back cannot fill a
+    /// queue by joining and leaving it. An empty slot below an occupied one counts toward capacity
+    /// until the back or the front passes it. Emits nothing
     /// itself; callers go through @custom:function _dropUserReservation. `reservation` is the
     /// user's live reservation,
     /// already read by the caller.
@@ -1062,7 +1063,20 @@ contract DotnsPopController is
         if (entryIndex == meta.head) {
             if (maxSteps != 0) _advanceExpiredHead(deps, labelhash, maxSteps, false, address(0));
         } else if (entryIndex + 1 == meta.tail) {
-            _reservationMeta[labelhash].tail = entryIndex;
+            // Move the back down past empty slots, at most MAX_QUEUE_STEPS_PER_CALL of them. The
+            // front slot stays: @custom:function _advanceExpiredHead clears it.
+            uint64 tail = entryIndex;
+            unchecked {
+                for (
+                    uint256 steps;
+                    steps < MAX_QUEUE_STEPS_PER_CALL && tail > meta.head + 1;
+                    ++steps
+                ) {
+                    if (_reservationEntries[labelhash][tail - 1].owner != address(0)) break;
+                    --tail;
+                }
+            }
+            _reservationMeta[labelhash].tail = tail;
         }
     }
 
