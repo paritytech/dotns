@@ -17,10 +17,8 @@ contract DotnsPopControllerInvariant is BaseDotns {
     function setUp() public override {
         super.setUp();
 
-        // Actor pool sized past MAX_RESERVATION_QUEUE (64) so the queue-full
-        // guard is load-bearing rather than structurally unreachable. A pool
-        // smaller than the cap would cap invariant depth at pool size and the
-        // QueueFull branch would never fire.
+        // Actor pool sized past MAX_RESERVATION_QUEUE (64) so a full queue is reachable.
+        // Random campaigns rarely fill one; the full-queue unit tests cover QueueFull.
         uint256 actorCount = 72;
         address[] memory handlerActors = new address[](actorCount);
         for (uint256 i = 0; i < actorCount; i++) {
