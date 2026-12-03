@@ -180,7 +180,7 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="dotnspopcontroller"><a class="header" href="#dotnspopcontroller">DotnsPopController</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/d02c1f996a20a9fdb41d7ec13137e32a0ec3d3d0/contracts/registrars/DotnsPopController.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/6c71aed254be5544a6ef6e146e881b96bd1b370f/contracts/registrars/DotnsPopController.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="/contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, ERC165Upgradeable, <a href="/contracts/registrars/IDotnsPopController.sol/interface.IDotnsPopController.html">IDotnsPopController</a>, <a href="/contracts/registrars/IDotnsPopGovernance.sol/interface.IDotnsPopGovernance.html">IDotnsPopGovernance</a></p>
 <p><strong>Title:</strong>
@@ -1168,9 +1168,10 @@ relinquish clears the whole queue.</p>
 entries from there, the emptied entry among them, and moves PopRules to the next user with
 an active reservation or releases it when none is left. Otherwise the front and PopRules
 stay unchanged. When it was the back of the queue behind the front, the back moves down past
-it, so leaving from the back frees its place instead of leaving a hole: an account alone at
-the back cannot fill a queue by joining and leaving it. Holes left behind entries other
-accounts added later still count toward capacity until the front passes them. Emits nothing
+it and past up to <code>MAX_QUEUE_STEPS_PER_CALL</code> empty slots below it, stopping above the
+front, so leaving from the back frees its place: an account alone at the back cannot fill a
+queue by joining and leaving it. An empty slot below an occupied one counts toward capacity
+until the back or the front passes it. Emits nothing
 itself; callers go through @custom:function _dropUserReservation. <code>reservation</code> is the
 user's live reservation,
 already read by the caller.</p>
