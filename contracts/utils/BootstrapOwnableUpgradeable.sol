@@ -48,7 +48,9 @@ abstract contract BootstrapOwnableUpgradeable is OwnableUpgradeable {
 
     /// @notice Removes the bootstrap owner, leaving Root as the only governance.
     /// @dev Root or the owner, otherwise @custom:reverts OwnableUnauthorizedAccount. Irreversible:
-    ///      no function sets an owner again.
+    ///      no function sets an owner again. On a runtime where a Root call fails the gate behind a
+    ///      proxy, the renounce leaves no account able to pass any gate, Root included, so the
+    ///      owner renounces only after a Root call has passed the gate on this runtime.
     function renounceOwnership() public virtual override onlyRootOrOwner {
         _transferOwnership(address(0));
     }

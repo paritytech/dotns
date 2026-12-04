@@ -291,6 +291,22 @@ contract BootstrapOwnerGateTests is BaseDotns {
         assertEq(protocolRegistry.owner(), owner);
     }
 
+    function test_revert_owner_renounce_where_root_cannot_pass_behind_a_proxy_locks_every_gate()
+        public
+    {
+        // Without the runtime fix, `callerIsRoot` is false behind a proxy: model it by letting the
+        // precompile answer true for no contract.
+        SYSTEM.setRootTarget(address(0));
+        vm.prank(owner);
+        protocolRegistry.renounceOwnership();
+
+        GatedCall[] memory calls = _gatedCalls();
+        for (uint256 i; i < calls.length; ++i) {
+            _assertRefused(calls[i], owner);
+            _assertRefused(calls[i], stranger);
+        }
+    }
+
     function test_revert_owner_renounce_fails_while_a_registered_contract_keeps_its_own_owner()
         public
     {
