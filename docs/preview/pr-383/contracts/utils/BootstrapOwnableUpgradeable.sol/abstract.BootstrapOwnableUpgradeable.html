@@ -180,7 +180,7 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="bootstrapownableupgradeable"><a class="header" href="#bootstrapownableupgradeable">BootstrapOwnableUpgradeable</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/0727188e08de6af3389576299e5599a8d3d456a1/contracts/utils/BootstrapOwnableUpgradeable.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/258ec8f33bcde5ce3b88956315313203edcfa53e/contracts/utils/BootstrapOwnableUpgradeable.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 OwnableUpgradeable</p>
 <p><strong>Title:</strong>
@@ -192,26 +192,20 @@ account: the only transition is @custom:function renounceOwnership, by the owner
 Root, after which Root is the only governance. The owner renounces only on a runtime where
 a Root call passes the gate behind a proxy, checked before the renounce: on any other
 runtime the renounce would leave no account able to upgrade. <code>DotnsProtocolRegistry</code>
-holds the one bootstrap owner of a
-deployment. Every other dotNS contract reads it from there through</p>
-<p><strong>Notes:</strong></p>
-<ul>
-<li>
-<p>contract: ProtocolOwnedUpgradeable, so one renounce ends the bootstrap everywhere.
+holds the one bootstrap owner of a deployment. Every other dotNS contract reads it from
+there through @custom:contract ProtocolOwnedUpgradeable, so one renounce ends the
+bootstrap everywhere.
 The gate checks Root first and reads <code>msg.sender</code> only when the caller is not Root: a
 Root origin has no account behind it, so reading <code>msg.sender</code> in its frame traps. A
 function behind the gate must not read <code>msg.sender</code> either. Root passes only when it
 called this contract directly (see @custom:function SystemUtils.callerIsRoot), so a
 contract reached later in a Root transaction cannot pass. The gate reads Root through</p>
-</li>
-<li>
-<p>function: SystemUtils.tryCallerIsRoot, so a deployment script still configures
+<p><strong>Note:</strong>
+function: SystemUtils.tryCallerIsRoot, so a deployment script still configures
 as the owner in a local simulation that has no System precompile.
 Adds no storage. <code>OwnableUpgradeable</code> keeps the owner in ERC-7201 namespaced storage, so
 a contract can switch its base from <code>OwnableUpgradeable</code> to this one without moving any
 slot.</p>
-</li>
-</ul>
 <h2 id="functions"><a class="header" href="#functions">Functions</a></h2>
 <h3 id="onlyrootorowner"><a class="header" href="#onlyrootorowner">onlyRootOrOwner</a></h3>
 <p>Restricts a call to Root, or to the owner while one is set.</p>
