@@ -67,7 +67,7 @@ contract DotnsProtocolRegistry is
     ///      bare label without a dot (e.g. `dot`, `paseo`); it must be a single DNS label,
     ///      otherwise @custom:reverts InvalidTld. The TLD is fixed here because changing it after
     ///      names exist would reroot every node.
-    /// @param initialOwner Bootstrap owner, which governs alongside Root until Root renounces it.
+    /// @param initialOwner Bootstrap owner, which governs alongside Root until it is renounced.
     /// @param tldLabel Bare TLD label, without the leading dot.
     function initialize(address initialOwner, string calldata tldLabel) external initializer {
         __Ownable_init(initialOwner);
@@ -187,15 +187,16 @@ contract DotnsProtocolRegistry is
 
     /// @notice Removes the bootstrap owner of the whole deployment, leaving Root as the only
     ///         governance of every dotNS contract.
-    /// @dev Root only, otherwise @custom:reverts RenounceRequiresRoot: a Root call passes the gate
-    ///      behind this proxy only on a runtime where Root can govern dotNS. Clears the owner,
-    ///      then requires every contract under a known key (`DotnsConstants.registryKeys`) or a
-    ///      registered key that answers `owner()` to answer zero, otherwise
+    /// @dev Root or the owner, otherwise @custom:reverts OwnableUnauthorizedAccount. The owner
+    ///      renounces only once a Root call passes the gate behind a proxy on this runtime, checked
+    ///      before the renounce. Clears the owner, then requires every contract under a known key
+    /// (`DotnsConstants.registryKeys`) or a registered key that answers `owner()` to answer zero,
+    /// otherwise
     ///      @custom:reverts OwnerStillSet. A contract that reads its owner from this registry
     ///      passes. A contract still running code with an owner of its own, such as a proxy not
     ///      yet upgraded or a superseded cost model registry left under its key, fails the
-    ///      renounce. A contract with no `owner()` is skipped. Reads no `msg.sender`.
-    function renounceOwnership() public override onlyRoot {
+    ///      renounce. A contract with no `owner()` is skipped. Reads `msg.sender` only in the gate.
+    function renounceOwnership() public override onlyRootOrOwner {
         _transferOwnership(address(0));
         bytes32[] memory known = DotnsConstants.registryKeys();
         for (uint256 i; i < known.length; ++i) {

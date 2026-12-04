@@ -108,7 +108,7 @@ contract DotnsNameWhitelist is
 
     /// @notice Restricts a call to a substrate Root dispatch.
     /// @dev Every decision about who holds a name is governance-only: no key grants, revokes or
-    ///      reserves. The bootstrap owner configures and upgrades until Root renounces it,
+    ///      reserves. The bootstrap owner configures and upgrades until it is renounced,
     ///      and never allocates, so no signed account can hand out a name. `msg.sender` is never
     ///      read here, which is also what keeps every gated entry point callable under a Root
     ///      origin, since Root has no account.

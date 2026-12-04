@@ -192,9 +192,21 @@ contract BootstrapOwnerGateTests is BaseDotns {
         assertEq(dotnsRegistrar.owner(), address(0));
     }
 
+    function test_owner_renounces_the_bootstrap_owner() public {
+        vm.prank(owner);
+        protocolRegistry.renounceOwnership();
+
+        assertEq(protocolRegistry.owner(), address(0));
+        assertEq(dotnsRegistrar.owner(), address(0));
+    }
+
     function test_revert_root_reached_contract_cannot_renounce() public {
         SYSTEM.setRootTarget(address(reached));
-        vm.expectRevert(BootstrapOwnableUpgradeable.RenounceRequiresRoot.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                OwnableUpgradeable.OwnableUnauthorizedAccount.selector, address(reached)
+            )
+        );
         reached.forward(
             address(protocolRegistry), abi.encodeCall(OwnableUpgradeable.renounceOwnership, ())
         );
@@ -231,7 +243,7 @@ contract BootstrapOwnerGateTests is BaseDotns {
         }
     }
 
-    /// @notice The handover: every proxy upgrades while the owner is set, then Root renounces.
+    /// @notice The handover: every proxy upgrades while the owner is set, then the owner renounces.
     function test_handover_upgrades_everything_then_renounces_in_one_call() public {
         address[] memory proxies = _followers();
         for (uint256 i; i < proxies.length; ++i) {
@@ -241,7 +253,8 @@ contract BootstrapOwnerGateTests is BaseDotns {
         vm.prank(owner);
         UUPSUpgradeable(address(protocolRegistry))
             .upgradeToAndCall(_implementationOf(address(protocolRegistry)), "");
-        _renounce();
+        vm.prank(owner);
+        protocolRegistry.renounceOwnership();
 
         address[] memory owned = _ownedContracts();
         for (uint256 i; i < owned.length; ++i) {
@@ -268,28 +281,30 @@ contract BootstrapOwnerGateTests is BaseDotns {
         }
     }
 
-    function test_revert_renounceOwnership_refuses_everyone_but_root() public {
+    function test_revert_renounceOwnership_refuses_a_stranger() public {
         vm.prank(stranger);
-        vm.expectRevert(BootstrapOwnableUpgradeable.RenounceRequiresRoot.selector);
-        protocolRegistry.renounceOwnership();
-
-        // The owner cannot renounce: on a runtime where Root cannot pass the gate behind a proxy,
-        // an owner renounce would leave no account able to upgrade.
-        vm.prank(owner);
-        vm.expectRevert(BootstrapOwnableUpgradeable.RenounceRequiresRoot.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, stranger)
+        );
         protocolRegistry.renounceOwnership();
 
         assertEq(protocolRegistry.owner(), owner);
     }
 
-    function test_revert_renounce_fails_on_a_runtime_where_root_cannot_pass_behind_a_proxy()
+    function test_revert_owner_renounce_fails_while_a_registered_contract_keeps_its_own_owner()
         public
     {
-        // Without the runtime fix, `callerIsRoot` is false behind a proxy: model it by letting the
-        // precompile answer true for no contract.
-        SYSTEM.setRootTarget(address(0));
-        vm.expectRevert(BootstrapOwnableUpgradeable.RenounceRequiresRoot.selector);
+        address legacy = _deployLegacyFollower();
+        vm.startPrank(owner);
+        protocolRegistry.set(TEST_KEY, legacy);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IDotnsProtocolRegistry.OwnerStillSet.selector, TEST_KEY, legacy, owner
+            )
+        );
         protocolRegistry.renounceOwnership();
+        vm.stopPrank();
+
         assertEq(protocolRegistry.owner(), owner);
     }
 
