@@ -180,7 +180,7 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="dotnsprotocolregistry"><a class="header" href="#dotnsprotocolregistry">DotnsProtocolRegistry</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/258ec8f33bcde5ce3b88956315313203edcfa53e/contracts/registry/DotnsProtocolRegistry.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/544502b7be058e0544c816ebdee9c75ea6cceea3/contracts/registry/DotnsProtocolRegistry.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="/contracts/utils/BootstrapOwnableUpgradeable.sol/abstract.BootstrapOwnableUpgradeable.html">BootstrapOwnableUpgradeable</a>, <a href="/contracts/registry/IDotnsProtocolRegistry.sol/interface.IDotnsProtocolRegistry.html">IDotnsProtocolRegistry</a></p>
 <p><strong>Title:</strong>
@@ -399,10 +399,11 @@ emits: ExpectedCodehashSet.</p>
 <h3 id="renounceownership"><a class="header" href="#renounceownership">renounceOwnership</a></h3>
 <p>Removes the bootstrap owner of the whole deployment, leaving Root as the only
 governance of every dotNS contract.</p>
-<p>Root or the owner, otherwise @custom:reverts OwnableUnauthorizedAccount. The owner
-renounces only once a Root call passes the gate behind a proxy on this runtime,
-checked before the renounce. Clears the owner, then requires every contract under a
-known key (<code>DotnsConstants.registryKeys</code>) or a registered key that answers <code>owner()</code>
+<p>Root or the owner, otherwise @custom:reverts OwnableUnauthorizedAccount. On a runtime
+where a Root call fails the gate behind a proxy, the renounce leaves no account able
+to pass any gate, Root included, so the owner renounces only after a Root call has
+passed the gate on this runtime. Clears the owner, then requires every contract under
+a known key (<code>DotnsConstants.registryKeys</code>) or a registered key that answers <code>owner()</code>
 to answer zero, otherwise @custom:reverts OwnerStillSet. A contract that reads its
 owner from this registry passes. A contract still running code with an owner of its
 own, such as a proxy not yet upgraded or a superseded cost model registry left under

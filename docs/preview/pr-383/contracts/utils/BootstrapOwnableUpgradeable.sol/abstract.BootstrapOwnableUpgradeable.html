@@ -180,7 +180,7 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="bootstrapownableupgradeable"><a class="header" href="#bootstrapownableupgradeable">BootstrapOwnableUpgradeable</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/258ec8f33bcde5ce3b88956315313203edcfa53e/contracts/utils/BootstrapOwnableUpgradeable.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/544502b7be058e0544c816ebdee9c75ea6cceea3/contracts/utils/BootstrapOwnableUpgradeable.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 OwnableUpgradeable</p>
 <p><strong>Title:</strong>
@@ -219,7 +219,9 @@ slot.</p>
 <h3 id="renounceownership"><a class="header" href="#renounceownership">renounceOwnership</a></h3>
 <p>Removes the bootstrap owner, leaving Root as the only governance.</p>
 <p>Root or the owner, otherwise @custom:reverts OwnableUnauthorizedAccount. Irreversible:
-no function sets an owner again.</p>
+no function sets an owner again. On a runtime where a Root call fails the gate behind a
+proxy, the renounce leaves no account able to pass any gate, Root included, so the
+owner renounces only after a Root call has passed the gate on this runtime.</p>
 <pre><code class="language-solidity">function renounceOwnership() public virtual override onlyRootOrOwner;
 </code></pre>
 <h3 id="_checkrootorowner"><a class="header" href="#_checkrootorowner">_checkRootOrOwner</a></h3>
