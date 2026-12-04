@@ -180,7 +180,7 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="dotnsnamewhitelist"><a class="header" href="#dotnsnamewhitelist">DotnsNameWhitelist</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/cb231b365dd3569eeeaf48eda52672ebcc9d119c/contracts/whitelist/DotnsNameWhitelist.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/bd4d07029a2ee646d6a9e82a27bee7445fd5a91f/contracts/whitelist/DotnsNameWhitelist.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, UUPSUpgradeable, <a href="/contracts/utils/ProtocolOwnedUpgradeable.sol/abstract.ProtocolOwnedUpgradeable.html">ProtocolOwnedUpgradeable</a>, ERC165Upgradeable, <a href="/contracts/whitelist/IDotnsNameWhitelist.sol/interface.IDotnsNameWhitelist.html">IDotnsNameWhitelist</a></p>
 <p><strong>Title:</strong>
@@ -282,7 +282,7 @@ zero keys claims by the bare node, so claims made before rounds existed stay liv
 <h3 id="onlygovernance"><a class="header" href="#onlygovernance">onlyGovernance</a></h3>
 <p>Restricts a call to a substrate Root dispatch.</p>
 <p>Every decision about who holds a name is governance-only: no key grants, revokes or
-reserves. The bootstrap owner configures and upgrades until Root renounces it,
+reserves. The bootstrap owner configures and upgrades until it is renounced,
 and never allocates, so no signed account can hand out a name. <code>msg.sender</code> is never
 read here, which is also what keeps every gated entry point callable under a Root
 origin, since Root has no account.</p>

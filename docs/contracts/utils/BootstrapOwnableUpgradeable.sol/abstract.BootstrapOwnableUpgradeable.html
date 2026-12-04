@@ -180,7 +180,7 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="bootstrapownableupgradeable"><a class="header" href="#bootstrapownableupgradeable">BootstrapOwnableUpgradeable</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/cb231b365dd3569eeeaf48eda52672ebcc9d119c/contracts/utils/BootstrapOwnableUpgradeable.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/bd4d07029a2ee646d6a9e82a27bee7445fd5a91f/contracts/utils/BootstrapOwnableUpgradeable.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 OwnableUpgradeable</p>
 <p><strong>Title:</strong>
@@ -188,30 +188,24 @@ BootstrapOwnableUpgradeable</p>
 <p>Governance gate for an upgradeable dotNS contract: substrate Root, or the bootstrap
 owner while one is set.</p>
 <p>The owner exists only to configure a fresh deployment. Ownership cannot move to another
-account: the only transition is @custom:function renounceOwnership, after which Root is
-the only governance. Only Root can renounce: a Root call passes the gate behind a proxy
-only on a runtime where <code>callerIsRoot</code> works there, so the renounce proves that Root can
-still govern after it. An owner renouncing on a runtime without that would leave no
-account able to upgrade. <code>DotnsProtocolRegistry</code> holds the one bootstrap owner of a
-deployment. Every other dotNS contract reads it from there through</p>
-<p><strong>Notes:</strong></p>
-<ul>
-<li>
-<p>contract: ProtocolOwnedUpgradeable, so one renounce ends the bootstrap everywhere.
+account: the only transition is @custom:function renounceOwnership, by the owner or by
+Root, after which Root is the only governance. The owner renounces only on a runtime where
+a Root call passes the gate behind a proxy, checked before the renounce: on any other
+runtime the renounce would leave no account able to upgrade. <code>DotnsProtocolRegistry</code>
+holds the one bootstrap owner of a deployment. Every other dotNS contract reads it from
+there through @custom:contract ProtocolOwnedUpgradeable, so one renounce ends the
+bootstrap everywhere.
 The gate checks Root first and reads <code>msg.sender</code> only when the caller is not Root: a
 Root origin has no account behind it, so reading <code>msg.sender</code> in its frame traps. A
 function behind the gate must not read <code>msg.sender</code> either. Root passes only when it
 called this contract directly (see @custom:function SystemUtils.callerIsRoot), so a
 contract reached later in a Root transaction cannot pass. The gate reads Root through</p>
-</li>
-<li>
-<p>function: SystemUtils.tryCallerIsRoot, so a deployment script still configures
+<p><strong>Note:</strong>
+function: SystemUtils.tryCallerIsRoot, so a deployment script still configures
 as the owner in a local simulation that has no System precompile.
 Adds no storage. <code>OwnableUpgradeable</code> keeps the owner in ERC-7201 namespaced storage, so
 a contract can switch its base from <code>OwnableUpgradeable</code> to this one without moving any
 slot.</p>
-</li>
-</ul>
 <h2 id="functions"><a class="header" href="#functions">Functions</a></h2>
 <h3 id="onlyrootorowner"><a class="header" href="#onlyrootorowner">onlyRootOrOwner</a></h3>
 <p>Restricts a call to Root, or to the owner while one is set.</p>
@@ -224,13 +218,11 @@ slot.</p>
 </code></pre>
 <h3 id="renounceownership"><a class="header" href="#renounceownership">renounceOwnership</a></h3>
 <p>Removes the bootstrap owner, leaving Root as the only governance.</p>
-<p>Root only, otherwise @custom:reverts RenounceRequiresRoot. Irreversible: no function
-sets an owner again.</p>
-<pre><code class="language-solidity">function renounceOwnership() public virtual override onlyRoot;
-</code></pre>
-<h3 id="onlyroot"><a class="header" href="#onlyroot">onlyRoot</a></h3>
-<p>Restricts a call to a direct Root dispatch.</p>
-<pre><code class="language-solidity">modifier onlyRoot() ;
+<p>Root or the owner, otherwise @custom:reverts OwnableUnauthorizedAccount. Irreversible:
+no function sets an owner again. On a runtime where a Root call fails the gate behind a
+proxy, the renounce leaves no account able to pass any gate, Root included, so the
+owner renounces only after a Root call has passed the gate on this runtime.</p>
+<pre><code class="language-solidity">function renounceOwnership() public virtual override onlyRootOrOwner;
 </code></pre>
 <h3 id="_checkrootorowner"><a class="header" href="#_checkrootorowner">_checkRootOrOwner</a></h3>
 <p>Internal check behind @custom:modifier onlyRootOrOwner.</p>
@@ -242,10 +234,6 @@ Once the owner is renounced, <code>owner()</code> is zero and no account passes.
 <h3 id="ownershiptransferdisabled"><a class="header" href="#ownershiptransferdisabled">OwnershipTransferDisabled</a></h3>
 <p>Thrown by @custom:function transferOwnership, which is disabled.</p>
 <pre><code class="language-solidity">error OwnershipTransferDisabled();
-</code></pre>
-<h3 id="renouncerequiresroot"><a class="header" href="#renouncerequiresroot">RenounceRequiresRoot</a></h3>
-<p>Thrown by @custom:function renounceOwnership when the caller is not Root.</p>
-<pre><code class="language-solidity">error RenounceRequiresRoot();
 </code></pre>
 
                     </main>
