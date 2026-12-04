@@ -188,14 +188,14 @@ contract DotnsProtocolRegistry is
     /// @notice Removes the bootstrap owner of the whole deployment, leaving Root as the only
     ///         governance of every dotNS contract.
     /// @dev Root or the owner, otherwise @custom:reverts OwnableUnauthorizedAccount. The owner
-    ///      renounces only once a Root call passes the gate behind a proxy on this runtime, checked
-    ///      before the renounce. Clears the owner, then requires every contract under a known key
-    /// (`DotnsConstants.registryKeys`) or a registered key that answers `owner()` to answer zero,
-    /// otherwise
-    ///      @custom:reverts OwnerStillSet. A contract that reads its owner from this registry
-    ///      passes. A contract still running code with an owner of its own, such as a proxy not
-    ///      yet upgraded or a superseded cost model registry left under its key, fails the
-    ///      renounce. A contract with no `owner()` is skipped. Reads `msg.sender` only in the gate.
+    ///      renounces only once a Root call passes the gate behind a proxy on this runtime,
+    ///      checked before the renounce. Clears the owner, then requires every contract under a
+    ///      known key (`DotnsConstants.registryKeys`) or a registered key that answers `owner()`
+    ///      to answer zero, otherwise @custom:reverts OwnerStillSet. A contract that reads its
+    ///      owner from this registry passes. A contract still running code with an owner of its
+    ///      own, such as a proxy not yet upgraded or a superseded cost model registry left under
+    ///      its key, fails the renounce. A contract with no `owner()` is skipped. Reads
+    ///      `msg.sender` only in the gate.
     function renounceOwnership() public override onlyRootOrOwner {
         _transferOwnership(address(0));
         bytes32[] memory known = DotnsConstants.registryKeys();

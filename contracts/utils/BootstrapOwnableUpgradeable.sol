@@ -16,8 +16,8 @@ import {SystemUtils} from "./SystemUtils.sol";
 ///      a Root call passes the gate behind a proxy, checked before the renounce: on any other
 ///      runtime the renounce would leave no account able to upgrade. `DotnsProtocolRegistry`
 ///      holds the one bootstrap owner of a deployment. Every other dotNS contract reads it from
-///      there through
-///      @custom:contract ProtocolOwnedUpgradeable, so one renounce ends the bootstrap everywhere.
+///      there through @custom:contract ProtocolOwnedUpgradeable, so one renounce ends the
+///      bootstrap everywhere.
 ///
 ///      The gate checks Root first and reads `msg.sender` only when the caller is not Root: a
 ///      Root origin has no account behind it, so reading `msg.sender` in its frame traps. A
