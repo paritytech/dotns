@@ -504,7 +504,7 @@ contract BootstrapOwnerGateTests is BaseDotns {
         );
     }
 
-    /// @notice Renounces as Root, the only party that can.
+    /// @notice Renounces as Root.
     function _renounce() internal {
         SYSTEM.setRootTarget(address(protocolRegistry));
         protocolRegistry.renounceOwnership();
