@@ -18,9 +18,10 @@ You need:
 - **Bun** (the deploy runner is wrapped by the package manifest).
 - A **funded deployer private key** on the target chain.
 - A usable **Root dispatch path** on the target chain: sudo, or a governance track that can
-  dispatch `Revive.call`. Every admin action on `DotnsNameWhitelist` needs it, so without one
-  the deployment cannot issue or revoke a single name grant. The deploy itself does not need
-  it; operating the whitelist afterwards does.
+  dispatch `Revive.call`. Every grant decision on `DotnsNameWhitelist` needs it, and so does
+  appointing the maintainer account, so without one the deployment cannot issue or revoke a
+  single name grant. The deploy itself does not need it; operating the whitelist afterwards
+  does.
 
 Two facts about your target chain:
 
@@ -153,7 +154,9 @@ Confirm these keys are present:
 The wiring stage already asserts every protocol-registry binding, so a green deploy means they
 are set. Two are worth confirming by hand, because their absence surfaces to users rather than
 to the pipeline. With `nameWhitelist` unset, `registerReserved` reverts `WhitelistNotConfigured`
-for every grant-backed caller; a Root dispatch skips the whitelist read and is unaffected. With
+for every grant-backed caller; a Root dispatch skips the whitelist read and is unaffected. `register`
+and gateway personhood issuance then skip the grant check, so nothing keeps a granted name for its
+grantee. With
 `nameEscrow` unset it reverts `EscrowNotConfigured` for every caller, Root included, because the
 mint seeds the zero-amount release position that keeps a granted name inside the release
 lifecycle.
@@ -196,6 +199,13 @@ done
 ```
 
 - [ ] Containers `00` to `99` exist and are owned by `DotnsPopController`.
+
+The `popController` key (`POP_CONTROLLER`) must only ever point at this `DotnsPopController` proxy.
+The registrar marks every name minted by the address under that key as soulbound, so any contract
+registered there can lock names. The containers are soulbound to the controller that minted them, so
+pointing the key at a new controller would leave it unable to issue device names. Change the
+controller by upgrading it behind its proxy, and leave the key as it is. A repoint affects future
+mints only: names already marked stay soulbound.
 
 ## Upgrading a live network
 

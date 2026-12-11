@@ -4,9 +4,7 @@ pragma solidity ^0.8.34;
 
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import {
-    OwnableUpgradeable
-} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {ProtocolOwnedUpgradeable} from "../utils/ProtocolOwnedUpgradeable.sol";
 import {
     ERC165Upgradeable
 } from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
@@ -27,6 +25,7 @@ import {IDotnsRegistry} from "../registry/IDotnsRegistry.sol";
 import {DotnsConstants} from "../utils/DotnsConstants.sol";
 import {LabelUtils} from "../utils/LabelUtils.sol";
 import {RegistrationUtils} from "../utils/RegistrationUtils.sol";
+import {WhitelistUtils} from "../utils/WhitelistUtils.sol";
 import {StoreUtils} from "../utils/StoreUtils.sol";
 import {SystemUtils} from "../utils/SystemUtils.sol";
 
@@ -43,7 +42,7 @@ import {SystemUtils} from "../utils/SystemUtils.sol";
 contract DotnsRegistrarController is
     Initializable,
     UUPSUpgradeable,
-    OwnableUpgradeable,
+    ProtocolOwnedUpgradeable,
     ERC165Upgradeable,
     ReentrancyGuardTransient,
     IDotnsRegistrarController
@@ -115,9 +114,7 @@ contract DotnsRegistrarController is
     /// @custom:reverts MaxCommitmentAgeTooLow) and must stay within
     /// `MAX_ALLOWED_COMMITMENT_AGE` (otherwise @custom:reverts MaxCommitmentAgeTooHigh) before
     /// wiring the protocol registry.
-    /// @param initialOwner Address that owns the contract once initialised.
     function initialize(
-        address initialOwner,
         IDotnsProtocolRegistry registry,
         uint256 minAge,
         uint256 maxAge
@@ -126,12 +123,12 @@ contract DotnsRegistrarController is
         initializer
     {
         __ERC165_init();
-        __Ownable_init(initialOwner);
 
         require(minAge > 0, MinCommitmentAgeZero());
         require(maxAge > minAge, MaxCommitmentAgeTooLow());
         require(maxAge <= MAX_ALLOWED_COMMITMENT_AGE, MaxCommitmentAgeTooHigh());
 
+        _requireProtocolRegistry(address(registry));
         protocolRegistry = registry;
 
         minCommitmentAge = minAge;
@@ -191,6 +188,7 @@ contract DotnsRegistrarController is
     function register(Registration calldata registration) external payable override nonReentrant {
         (IDotnsRegistrar registrar, bytes32 labelhash, bytes32 node) =
             _requireAvailableLabel(registration.label);
+        _requireNotGranted(registration.label, node);
         _consumeCommitment(registration);
 
         address escrow = _escrow();
@@ -255,7 +253,8 @@ contract DotnsRegistrarController is
             _reclaimFromEscrow(escrow, tokenId, node, registration.owner);
         }
 
-        _settleEscrow(escrow, tokenId, registration.owner, isDirect, totalCharged);
+        // The price is the owner's refundable deposit, whoever paid it.
+        _seedReleasePosition(escrow, tokenId, registration.owner, totalCharged);
 
         if (msg.value > totalCharged) {
             uint256 refund = msg.value - totalCharged;
@@ -263,36 +262,12 @@ contract DotnsRegistrarController is
             if (ok) {
                 emit OverpaymentRefunded(msg.sender, refund);
             } else {
-                IDotnsNameEscrow(payable(escrow)).creditOverpayment{value: refund}(msg.sender);
+                // Credited to the owner, like the deposit: a payer that cannot take the refund,
+                // such as a forwarder anyone can call, never holds a balance others could claim.
+                IDotnsNameEscrow(payable(escrow)).creditOverpayment{value: refund}(
+                    registration.owner
+                );
             }
-        }
-    }
-
-    /// @notice Settles every escrow side-effect of a successful registration.
-    /// @dev Extracted to keep `register` under the stack-depth ceiling. On a direct
-    ///      registration the full `chargeAmount` lands in the refundable deposit position
-    ///      keyed to `nameOwner`. On a cross-payer registration the deposit position is
-    ///      seeded with a zero amount so the release lifecycle stays reachable, and the same
-    ///      `chargeAmount` routes to the protocol fee pot via `depositProtocolFee` keyed to
-    ///      `msg.sender` as the payer.
-    function _settleEscrow(
-        address escrow,
-        uint256 tokenId,
-        address nameOwner,
-        bool isDirect,
-        uint256 chargeAmount
-    )
-        internal
-    {
-        uint256 depositAmount = isDirect ? chargeAmount : 0;
-        _seedReleasePosition(escrow, tokenId, nameOwner, depositAmount);
-
-        if (!isDirect && chargeAmount > 0) {
-            IDotnsNameEscrow(payable(escrow)).depositProtocolFee{value: chargeAmount}(
-                IDotnsNameEscrow.ProtocolFeeDepositParams({
-                    tokenId: tokenId, payer: msg.sender, recipient: nameOwner
-                })
-            );
         }
     }
 
@@ -302,7 +277,7 @@ contract DotnsRegistrarController is
         // origin, which has no account, so no branch may read `msg.sender`: the grant is checked
         // against `registration.owner`, the commitment is keyed on its own hash, and the mint
         // targets the owner.
-        bool isRoot = SystemUtils.originIsRoot();
+        bool isRoot = SystemUtils.callerIsRoot();
         IDotnsNameWhitelist whitelist;
         if (!isRoot) {
             whitelist = _nameWhitelist();
@@ -385,7 +360,7 @@ contract DotnsRegistrarController is
         returns (bytes32 labelhash, bytes32 node)
     {
         require(label.isSingleLabel(), InvalidLabel());
-        require(bytes(label).length >= 3, LabelTooShort(label));
+        require(bytes(label).length >= DotnsConstants.MIN_LABEL_LENGTH, LabelTooShort(label));
         (labelhash, node) = LabelUtils.deriveNode(protocolRegistry.tldNode(), label);
     }
 
@@ -537,10 +512,10 @@ contract DotnsRegistrarController is
     /// @dev The single construction site for a position, so "every minted name is releasable" is
     ///      one rule rather than one per path. `amount` is the refundable deposit and may be zero:
     ///      `DotnsNameEscrow` treats `recipient` as the presence sentinel, so a zero-amount
-    ///      position is still a position. Cross-payer registrations seed zero because the charge
-    ///      goes to the protocol fee pot instead, and grant-backed reserved registrations seed
-    ///      zero because they charge nothing at all. In both cases the position carries no value
-    ///      and exists only so `release`, `redeem` and `reclaim` stay reachable.
+    ///      position is still a position. Public registrations lock the price as the owner's
+    ///      deposit, whoever paid it. Grant-backed reserved registrations seed zero because they
+    ///      charge nothing at all; their position carries no value and exists only so `release`,
+    ///      `redeem` and `reclaim` stay reachable.
     /// @param escrow Configured name escrow.
     /// @param tokenId Token the position is keyed to.
     /// @param recipient Address the deposit (when non-zero) and the lifecycle are keyed to.
@@ -571,6 +546,16 @@ contract DotnsRegistrarController is
         versionString = protocolRegistry.protocolVersion();
     }
 
+    /// @notice Reverts when `label` holds a live grant on the name whitelist.
+    /// @dev A granted name is registered only through `registerReserved`, which spends the grant,
+    ///      so this path refuses it for every caller, the grantee included. A network with no
+    ///      whitelist configured has no grants to honour.
+    /// @param label Bare label being registered.
+    /// @param node Namehash of `label` under the active TLD.
+    function _requireNotGranted(string calldata label, bytes32 node) internal view {
+        require(WhitelistUtils.granteeOf(protocolRegistry, node) == address(0), NameGranted(label));
+    }
+
     /// @notice Returns the configured name whitelist from the protocol registry.
     function _nameWhitelist() internal view returns (IDotnsNameWhitelist whitelist) {
         address configured = protocolRegistry.get(DotnsConstants.NAME_WHITELIST);
@@ -578,6 +563,11 @@ contract DotnsRegistrarController is
         whitelist = IDotnsNameWhitelist(configured);
     }
 
+    /// @inheritdoc ProtocolOwnedUpgradeable
+    function _protocolRegistryAddress() internal view override returns (address registry) {
+        return address(protocolRegistry);
+    }
+
     /// @inheritdoc UUPSUpgradeable
-    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+    function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner {}
 }

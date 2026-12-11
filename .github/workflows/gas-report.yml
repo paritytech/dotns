@@ -7,24 +7,20 @@ name: Gas Report
 # job is gated on `github.event.action == 'closed'` and does NOT check
 # out PR-head code, so no untrusted code executes under that context.
 #
-# The matrix `generate` shard that pulls the PR head's `patches/` runs
-# under the `pull_request` trigger (not `pull_request_target`), so its
-# checkout of PR-head code does not see repository secrets.
-#
 # Adding other `pull_request_target` event types or any step that
 # checks out PR-head code under that trigger would let a malicious PR
 # exfiltrate repo secrets. Re-review carefully if widened.
 on:
   pull_request:
     branches: [master]
-    paths: ["contracts/**", "test/**", "**.sol"]
+    paths: ["contracts/**", "test/**", "**.sol", "foundry.toml", "remappings.txt", "foundry.lock", "setup.bash"]
   pull_request_target:
     types: [closed]
 
+# Read-only by default: the jobs that build and test pull-request code install third-party
+# dependencies. Only the jobs that publish reports or remove them are granted write access.
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 concurrency:
   group: gas-report-${{ github.event.pull_request.number || github.ref }}
@@ -35,6 +31,7 @@ jobs:
     name: Gas Report (${{ matrix.target.label }})
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     strategy:
       # Each target runs on its own runner so the PR-branch and master-branch
       # gas reports do not have to share one machine's memory budget. The
@@ -49,7 +46,7 @@ jobs:
             label: master branch
             ref: master
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ matrix.target.ref }}
           submodules: recursive
@@ -57,64 +54,25 @@ jobs:
       - id: foundry_toolchain
         continue-on-error: true
         uses: ./.github/actions/setup-foundry
+      # Retries the same pinned install once on a transient failure.
       - name: Retry Foundry install on transient failure
         if: steps.foundry_toolchain.outcome == 'failure'
-        run: |
-          export PATH="$HOME/.foundry/bin:$PATH"
-          if [ ! -x "$HOME/.foundry/bin/foundryup" ]; then
-            curl -L https://foundry.paradigm.xyz | bash
-          fi
-          for attempt in 1 2 3; do
-            echo "Retrying Foundry nightly install (attempt $attempt/3)..."
-            if "$HOME/.foundry/bin/foundryup" --install stable; then
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "Foundry nightly install failed after retries."
-          exit 1
+        uses: ./.github/actions/setup-foundry
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.2.6"
           no-cache: true
 
       # `openzeppelin-foundry-upgrades` shells out to `npx @openzeppelin/upgrades-core`
       # via `vm.ffi` during tests; bun does not provide `npx`, so install Node here.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "20"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-
-      # Sidecar checkout of the PR head's `patches/` and apply script. The
-      # master-branch matrix shard is checked out at `master`, which does not yet
-      # carry the OZ payable patches needed for the registrar transferFrom
-      # overrides. Sourcing them from the PR head keeps the two shards
-      # building against the same vendored OZ tree. Removed once the patches
-      # land on master.
-      - name: Sidecar checkout for OZ patches
-        if: matrix.target.id == 'master'
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          path: pr-head-sidecar
-          sparse-checkout: |
-            patches
-            scripts/shell/apply-oz-patches.sh
-          sparse-checkout-cone-mode: false
-
-      - name: Apply OZ patches (master shard only)
-        if: matrix.target.id == 'master'
-        run: |
-          rm -rf patches
-          cp -R pr-head-sidecar/patches ./patches
-          mkdir -p scripts/shell
-          cp pr-head-sidecar/scripts/shell/apply-oz-patches.sh scripts/shell/apply-oz-patches.sh
-          chmod +x scripts/shell/apply-oz-patches.sh
-          bash scripts/shell/apply-oz-patches.sh
 
       - run: bun install
 
@@ -123,11 +81,9 @@ jobs:
       # restored cache from an unrelated commit is always safe to build on top of.
       # Forge just recompiles whatever the content hashes say is dirty, so a partial
       # match via `restore-keys` still saves most of a cold `via_ir` build. This has
-      # to sit after `bun install`, not just after the master shard's patch step
-      # above: `bun install`'s postinstall (`setup.bash`) force-reclones `lib/`'s
-      # pinned dependencies for both shards and reapplies the OZ patches on top,
-      # so hashing `lib/` any earlier would key the cache off content that step
-      # is about to replace.
+      # to sit after `bun install`: its postinstall (`setup.bash`) force-reclones
+      # `lib/`'s pinned dependencies for both shards, so hashing `lib/` any earlier
+      # would key the cache off content that step is about to replace.
       #
       # Forge also drops persisted fuzz/invariant/test failure state under
       # `cache/fuzz`, `cache/invariant`, and `cache/test-failures`, and replays it
@@ -135,7 +91,7 @@ jobs:
       # `[profile.ci.invariant]` comment). That state is cleared below, both before
       # this job's `forge test` run and again right before the job ends, so it
       # never rides along in what gets restored or saved here.
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             cache
@@ -169,9 +125,14 @@ jobs:
           # the same paths the unit/fuzz suites already cost). Keep the
           # `test/fork/**` exclusion since fork tests price RPC-replayed paths
           # rather than function-level gas.
+          #
+          # pipefail fails the shard when the tests fail, not only when tee does. Both shards fuzz
+          # with the same fixed seed, so identical code reports identical gas.
+          set -o pipefail
           forge test --gas-report \
             --no-match-contract Invariant \
             --no-match-path 'test/fork/**' \
+            --fuzz-seed 1 \
             2>&1 | tee gas-report.txt
 
       - name: Stage shard output
@@ -180,7 +141,7 @@ jobs:
           mkdir -p shard
           [ -f gas-report.txt ] && cp gas-report.txt "shard/${{ matrix.target.id }}-gas-report.txt"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: gas-shard-${{ matrix.target.id }}
@@ -200,14 +161,19 @@ jobs:
     needs: generate
     if: always() && github.event_name == 'pull_request' && github.event.action != 'closed'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: gas-artifacts
           pattern: gas-shard-*
@@ -275,7 +241,7 @@ jobs:
           cp gas-report.html /tmp/deploy/
           bash scripts/shell/deploy-to-gh-pages.sh /tmp/deploy ${{ steps.path.outputs.target }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: gas-reports
@@ -288,7 +254,7 @@ jobs:
 
       - name: Update PR comment
         if: always() && github.event_name == 'pull_request'
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           SECTION: Gas Report
           RESULT: ${{ steps.diff.outputs.result || steps.collect.outputs.result }}
@@ -358,7 +324,7 @@ jobs:
               delete existingDetails[section];
             }
 
-            const order = ['4naly3er Analysis', 'Slither Analysis', 'Contract Tests (Unit + Fuzz)', 'Contract Tests (Invariant)', 'Gas Report', 'Coverage', 'Documentation', 'Format & Lint', 'File Validation', 'Deploy Contracts', 'PR Title', 'Labels'];
+            const order = ['Slither Analysis', 'Contract Tests (Unit + Fuzz)', 'Contract Tests (Invariant)', 'Gas Report', 'Coverage', 'Documentation', 'Format & Lint', 'File Validation', 'Deploy Contracts', 'PR Title', 'Labels'];
             const sortedKeys = Object.keys(rows).sort((a, b) => {
               const ai = order.indexOf(a), bi = order.indexOf(b);
               return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
@@ -369,7 +335,7 @@ jobs:
               table += `| ${key} | ${rows[key]} |\n`;
             }
 
-            const detailsOrder = ['4naly3er Analysis', 'Slither Analysis', 'Contract Tests (Unit + Fuzz)', 'Contract Tests (Invariant)', 'Gas Report', 'Coverage'];
+            const detailsOrder = ['Slither Analysis', 'Contract Tests (Unit + Fuzz)', 'Contract Tests (Invariant)', 'Gas Report', 'Coverage'];
             const sortedDetails = Object.keys(existingDetails).sort((a, b) => {
               const ai = detailsOrder.indexOf(a), bi = detailsOrder.indexOf(b);
               return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
@@ -399,9 +365,12 @@ jobs:
 
   cleanup:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     if: github.event.action == 'closed'
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: gh-pages
           fetch-depth: 0

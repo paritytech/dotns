@@ -294,9 +294,8 @@ contract PopControllerHandler is Test {
         _trackGatewayLabel(deviceLabel);
         _trackPendingActor(actor);
 
-        // The the issuance stashed a pending claim. Settle it now so the base
-        // registration below takes the warm path; the pending-claim mechanism
-        // forbids a second stash for the same user.
+        // The issuance stashed a pending claim. Settle it now so the base registration below
+        // takes the warm path and writes its label straight into the store.
         vm.prank(actor);
         try CONTROLLER.settlePendingClaims(actor, type(uint256).max) {} catch {}
 
@@ -362,20 +361,24 @@ contract PopControllerHandler is Test {
     }
 
     /// @notice Advances `block.timestamp` to exercise expiry paths.
-    /// @dev Bounded to 30 days so state does not drift off a cliff.
+    /// @dev Bounded to 60 days, twice the default reservation duration, so one step can
+    ///      expire an entry without state drifting off a cliff.
     function warp(uint256 secondsForward) external {
-        vm.warp(block.timestamp + (secondsForward % (30 days)));
+        vm.warp(block.timestamp + (secondsForward % (60 days)));
     }
 
-    /// @notice Settles the picked actor's own pending claims.
+    /// @notice Settles some or all of the picked actor's own pending claims.
     /// @dev The actor signs the call; `pallet-revive` charges the storage
     ///      deposit against their balance in production. Settlement never reverts
     ///      on an empty or lapsed queue, so no branch needs swallowing; the
-    ///      try/catch guards only against unrelated dispatch reverts.
-    function settlePendingClaim(uint256 actorIndex) external {
+    ///      try/catch guards only against unrelated dispatch reverts. The limit is
+    ///      fuzzed, so a settlement can leave entries pending beside a deployed store.
+    function settlePendingClaim(uint256 actorIndex, uint256 limitSeed) external {
         address actor = _actor(actorIndex);
+        uint256 pending = CONTROLLER.pendingClaimCountOf(actor);
+        uint256 limit = pending == 0 ? 1 : 1 + limitSeed % pending;
         vm.prank(actor);
-        try CONTROLLER.settlePendingClaims(actor, type(uint256).max) {} catch {}
+        try CONTROLLER.settlePendingClaims(actor, limit) {} catch {}
     }
 
     /// @notice Settles the picked actor's pending claims from a different actor.
@@ -468,17 +471,8 @@ contract PopControllerHandler is Test {
         if (to == from) return;
 
         ++transferAttemptCount;
-        uint256 fee;
-        try REGISTRAR.quoteTransferFee(tokenId, to) returns (uint256 quoted) {
-            fee = quoted;
-        } catch {
-            // Soulbound names have no transfer price. Send nothing and let the transfer revert.
-            fee = 0;
-        }
-
-        vm.deal(from, fee);
         vm.prank(from);
-        try REGISTRAR.transferFrom{value: fee}(from, to, tokenId) {
+        try REGISTRAR.transferFrom(from, to, tokenId) {
             ++transferSuccessCount;
         } catch {}
     }
@@ -562,16 +556,16 @@ contract PopControllerHandler is Test {
         internal
         returns (bool ok)
     {
-        _mockOriginIsRoot(true);
+        _mockCallerIsRoot(true);
         try CONTROLLER.issueDeviceNameWithReservation(params) {
             ok = true;
         } catch {
             ok = false;
         }
         // Restore before returning. The mock is campaign-scoped in an invariant run, and
-        // `DotnsRegistrarController.registerReserved` reads `originIsRoot` too, so leaving it
+        // `DotnsRegistrarController.registerReserved` reads `callerIsRoot` too, so leaving it
         // `true` would put any later reserved registration on the Root branch.
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
     }
 
     /// @notice Mirror of `_callIssueDeviceNameWithReservation` for `issuePersonhoodName`.
@@ -580,20 +574,20 @@ contract PopControllerHandler is Test {
         internal
         returns (bool ok)
     {
-        _mockOriginIsRoot(true);
+        _mockCallerIsRoot(true);
         try CONTROLLER.issuePersonhoodName(params) {
             ok = true;
         } catch {
             ok = false;
         }
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
     }
 
-    /// @notice Mocks the revive `originIsRoot()` query to return `returnValue`.
-    function _mockOriginIsRoot(bool returnValue) internal {
+    /// @notice Mocks the revive `callerIsRoot()` query to return `returnValue`.
+    function _mockCallerIsRoot(bool returnValue) internal {
         vm.mockCall(
             DotnsConstants.REVIVE_SYSTEM,
-            abi.encodeWithSelector(ISystem.originIsRoot.selector),
+            abi.encodeWithSelector(ISystem.callerIsRoot.selector),
             abi.encode(returnValue)
         );
     }

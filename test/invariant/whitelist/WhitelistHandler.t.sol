@@ -108,6 +108,27 @@ contract WhitelistHandler is Test {
         _asSigned();
     }
 
+    /// @notice Moves time forward by up to twice the grant period, so grants lapse mid-campaign
+    /// and the writes that clear a lapsed grant get exercised. Reopens the request window after
+    /// the jump, so later requests keep reaching a lapsed grant.
+    function elapse(uint256 seed) external {
+        vm.warp(block.timestamp + (seed % (2 * uint256(WHITELIST.grantDuration()) + 1)));
+        _asRoot();
+        WHITELIST.setWindow(0, 3650 days);
+        _asSigned();
+    }
+
+    function tuneGrantDuration(uint256 seed) external {
+        uint64 span = DotnsConstants.WHITELIST_MAX_GRANT_DURATION
+            - DotnsConstants.WHITELIST_MIN_GRANT_DURATION + 1;
+        // The modulo keeps the value below `span`, which fits in uint64.
+        // forge-lint: disable-next-line(unsafe-typecast)
+        uint64 newDuration = DotnsConstants.WHITELIST_MIN_GRANT_DURATION + uint64(seed % span);
+        _asRoot();
+        try WHITELIST.setGrantDuration(newDuration) {} catch {}
+        _asSigned();
+    }
+
     function _actor(uint256 seed) internal view returns (address actor) {
         return _actors[seed % _actors.length];
     }
@@ -121,20 +142,20 @@ contract WhitelistHandler is Test {
     /// and would revert into the catch, leaving the campaign to exercise only the permissionless
     /// entry points.
     function _asRoot() internal {
-        _mockOriginIsRoot(true);
+        _mockCallerIsRoot(true);
     }
 
     /// @notice Restores the default. `DotnsRegistrarController.registerReserved` reads
-    /// `originIsRoot` too, and handler state is campaign-scoped, so a sticky `true` would put a
+    /// `callerIsRoot` too, and handler state is campaign-scoped, so a sticky `true` would put a
     /// later reserved registration on the Root branch.
     function _asSigned() internal {
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
     }
 
-    function _mockOriginIsRoot(bool returnValue) internal {
+    function _mockCallerIsRoot(bool returnValue) internal {
         vm.mockCall(
             DotnsConstants.REVIVE_SYSTEM,
-            abi.encodeWithSelector(ISystem.originIsRoot.selector),
+            abi.encodeWithSelector(ISystem.callerIsRoot.selector),
             abi.encode(returnValue)
         );
     }

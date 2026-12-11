@@ -177,27 +177,38 @@ Typical subsequent run:
 bun run deploy:testnet
 ```
 
-If ACCOUNT_PASSWORD is not set and the process has a TTY, the runner prompts once for the keystore password and passes it to every stage.
+If ACCOUNT_PASSWORD is not set and the process has a TTY, the runner prompts once for the keystore password. Every stage reads it from an owner-only temporary file, never from a command line, where other local users could list it, and the file is removed when the run ends. The first import is the exception for the private key itself: `cast wallet import` has no non-interactive way to take it off the command line, so it is visible to local process listings for that one command. The new keystore is created readable by its owner only.
+
+## Checking storage layout before an upgrade
+
+Every upgradeable contract is upgraded in place, so its storage layout has to stay compatible with the release a network runs. Before upgrading a network, compare the build with that release:
+
+```bash
+# the release Polkadot Asset Hub declares on chain
+./scripts/deploy/check-storage-layout.sh --network polkadot
+# or any release tag
+./scripts/deploy/check-storage-layout.sh v1.1.0
+```
+
+It builds the release in a temporary worktree and fails on any slot that moved, was removed or changed type. Appending variables, and shrinking a gap by what was appended before it, pass. CI runs the check against the release Polkadot Asset Hub runs on every pull request that touches the contracts.
 
 ## Upgrading a proxy that gained a new configuration value
 
 An upgrade that adds a governance-tunable storage value must seed it in the **same transaction** as the implementation swap. A bare `upgradeTo` leaves the new slot at zero, and a proxy running with an unseeded policy value is a live misconfiguration, not a pending chore.
 
-UUPS supports this directly: `upgradeToAndCall` performs the post-upgrade call as a delegatecall from the proxy context, so `msg.sender` is preserved and an `onlyOwner` setter is callable as part of the upgrade.
+UUPS supports this directly: `upgradeToAndCall` performs the post-upgrade call as a delegatecall from the proxy context, so `msg.sender` is preserved and an `onlyRootOrOwner` setter is callable as part of the upgrade, by the bootstrap owner or by Root. A maintenance setter (Root or the maintainer account) is callable this way only when Root dispatches the upgrade.
 
 ### DotnsNameEscrow: `redeemWindow`
 
 The escrow's redeem window is the period after a `release` in which only the previous holder may act — they alone may `redeem` the name back, and `available` reports `false` so nobody wastes a commitment on it. Once it elapses, `reclaim` is permissionless. It is a separate value from `cooldown` and defaults to `ESCROW_REDEEM_WINDOW` (1 day) on a fresh deploy.
 
-Upgrade an existing escrow proxy like this, not with a bare `upgradeTo`:
+`updateRedeemWindow` is a maintenance setter, so the bootstrap owner cannot call it. Root upgrades an existing escrow proxy with the seeding call in the same transaction, not with a bare `upgradeTo`, by dispatching `upgradeToAndCall` through `Revive.call` with this data:
 
 ```bash
 # 1 day, matching the ESCROW_REDEEM_WINDOW deploy constant
-cast send "$ESCROW_PROXY" \
-  'upgradeToAndCall(address,bytes)' \
+cast calldata 'upgradeToAndCall(address,bytes)' \
   "$NEW_IMPL" \
-  "$(cast calldata 'updateRedeemWindow(uint256)' 86400)" \
-  --account "$DEPLOYER" --rpc-url "$RPC_URL"
+  "$(cast calldata 'updateRedeemWindow(uint256)' 86400)"
 ```
 
 Verify before considering the upgrade done:
@@ -206,14 +217,9 @@ Verify before considering the upgrade done:
 cast call "$ESCROW_PROXY" 'redeemWindow()(uint256)' --rpc-url "$RPC_URL"   # expect 86400
 ```
 
-If the window is left at zero, `release` reverts with `RedeemWindowNotConfigured` for **every** name on that deployment. That is deliberate: the alternative would be stamping `redeemableUntil` at the current timestamp, which silently opens permissionless reclaim the instant a name is released and hands the name to whoever is watching. A loud failure on `release` is recoverable with one owner transaction; a silent one is not.
+If the window is left at zero, `release` reverts with `RedeemWindowNotConfigured` for **every** name on that deployment. That is deliberate: the alternative would be stamping `redeemableUntil` at the current timestamp, which silently opens permissionless reclaim the instant a name is released and hands the name to whoever is watching. A loud failure on `release` is recoverable with one Root or maintainer call; a silent one is not.
 
-To recover a proxy already upgraded without seeding, call the setter directly — no second upgrade is needed:
-
-```bash
-cast send "$ESCROW_PROXY" 'updateRedeemWindow(uint256)' 86400 \
-  --account "$DEPLOYER" --rpc-url "$RPC_URL"
-```
+To recover a proxy already upgraded without seeding, Root or the maintainer account calls `updateRedeemWindow(86400)` directly; no second upgrade is needed.
 
 Bounds: at least `MIN_REDEEM_WINDOW` (1 day) and at most `MAX_REDEEM_WINDOW` (30 days). Changing the window later affects only releases recorded after the change; positions already released keep the `redeemableUntil` snapshot taken at their release time.
 
@@ -251,6 +257,10 @@ The fresh-deploy pipeline is split across five stages:
 | Wire deployments | scripts/deploy/WireDeployments.s.sol | Authorisation and registry wire-up plus end-to-end verification. This stage does not deploy proxies. |
 
 Each stage is a separate forge script invocation and therefore a separate EVM simulation. This keeps OpenZeppelin's upgrade-safety validator from accumulating enough simulated state to exhaust the EVM during validation.
+
+Before the first stage, `run.sh` checks that the target runtime provides what dotNS needs: `callerIsRoot` on the System precompile and the personhood precompile at `0x0a010000`. A runtime missing either would accept the deploy and then revert every governance call and registration, so the run stops before broadcasting. A run against anvil skips the check, since anvil has neither and the rehearsal mocks them.
+
+Each stage is broadcast at twice the gas price the RPC reports when the stage starts. forge prices a whole stage at that one reading, and pallet-revive rejects a transaction priced below the current base fee, so a base-fee rise mid-stage would otherwise stop it part-way. pallet-revive charges the base fee and no tip, so the margin costs nothing.
 
 ## Post-deployment verification
 
@@ -293,15 +303,17 @@ Before deploying to a live network, diff its manifest against `deployments/expec
 
 ## Name grants (whitelisting)
 
-Reserved registration is gated on `DotnsNameWhitelist`. A grant binds one label to one beneficiary address and is single use: `registerReserved` requires a grant naming `registration.owner`, spends it on the mint, and refuses a second attempt. See the [README economics section](./README.md#economics) for what a grant does and does not confer; this section covers the mechanics.
+Reserved registration is gated on `DotnsNameWhitelist`. A grant binds one label to one beneficiary address and is single use: `registerReserved` requires a grant naming `registration.owner`, spends it on the mint, and refuses a second attempt. Until then the label is the grantee's alone: `register` refuses it with `NameGranted`, and the PoP controller refuses to issue or reserve it with `PersonhoodNameUnavailable`, for every caller. A grant expires `grantDuration` after it is made (30 days by default), and an expired grant reads as Open everywhere. See the [README economics section](./README.md#economics) for what a grant does and does not confer; this section covers the mechanics.
 
 `registerReserved` also needs `nameEscrow` registered, and reverts with `EscrowNotConfigured` without it. The mint charges nothing, but it seeds a zero-amount escrow release position so the granted name stays inside the normal release lifecycle; a name minted without one could never be released and would leave circulation permanently. For the same reason the path reclaims from escrow instead of minting when the escrow still holds the token, which is how a released reserved-tier label is granted again.
 
-**Every admin action on the whitelist is a substrate Root dispatch.** Granting, revoking, accepting, rejecting, reserving, setting the request window and retuning the caps all require it. No signed account can do any of them, the contract owner included: the owner's authority is deployment and upgrade, not allocation. A signed call reverts with `NotGovernance`. There is no operator role and no address allowlist.
+**Every decision about who holds a name is a substrate Root dispatch.** Granting, revoking, accepting, rejecting and reserving require it, and a signed call reverts with `NotGovernance`. No signed account can make them, the bootstrap owner included: it configures and upgrades and never allocates. The request window and the caps are maintenance values that Root or the maintainer account sets (see [Configuration is Root or the maintainer account](#configuration-is-root-or-the-maintainer-account)); any other caller reverts with `NotRootOrMaintainer`.
+
+Claims are the public side. While the request window is open, anyone can file a claim on an Open name, for themselves or on a beneficiary's behalf, and `NameRequested` names both the beneficiary and the submitter. A beneficiary deletes a pending claim filed in their name with `withdrawClaim`, which frees its slot. Accepting, granting, revoking or reserving a name ends its round of claims in one write and emits `ClaimsCleared`, so the cost of a grant does not depend on how many claims the name holds; `NameRejected` comes only from `reject`. A beneficiary can withdraw before a referendum executes, so an `accept` or `reject` on that claim then reverts with `NotRequested`: bundle several whitelist decisions with `utility.force_batch`, which runs every other call when one fails. `utility.batch` stops at the failed call, and `utility.batch_all` undoes the whole bundle.
 
 That is the point of the design. As a security measure, no single key can grant a name; a grant costs a referendum, or on a test network a sudo-dispatched Root call.
 
-Two owner-level routes reach the same outcome and are **not** closed by this. `DotnsProtocolRegistry.set` is `onlyOwner`, so the owner can point the `nameWhitelist` key at a contract whose `isGrantedTo` returns true for everything. `DotnsRegistrar.addController` is `onlyOwner`, and a controller can mint any available name directly, without the whitelist at all. Treat the guarantee here as covering the whitelist's own admin surface, not the protocol as a whole, until upgrade authority and deploy-time ownership are settled.
+Two bootstrap-owner routes reach the same outcome while the owner holds the role. `DotnsProtocolRegistry.set` is `onlyRootOrOwner`, so the owner can point the `nameWhitelist` key at a contract whose `isGrantedTo` returns true for everything. The same key gates the other paths too: `register` and gateway personhood issuance read it to keep granted names for their grantees, so a whitelist that reverts, or reports a grantee for every name, blocks both. `DotnsRegistrar.addController` is `onlyRootOrOwner`, and a controller can mint any available name directly, without the whitelist at all. Both routes close when Root renounces the bootstrap owner on `DotnsProtocolRegistry`, after which only Root reaches them.
 
 The controller carries no roles either. It reads grants and consumes them, so `setRole` on the controller reverts with `UnsupportedRole`.
 
@@ -314,6 +326,8 @@ Root origin
   └─ Revive.call { dest: <DotnsNameWhitelist H160>, value: 0, data: <EVM calldata> }
        └─ grantName(string,address)
 ```
+
+`Revive.call` must target the dotNS contract itself. Every Root gate checks that Root called that contract directly, so a Root call relayed through another contract, such as `Multicall3` or a batching helper, reaches the gate with the relay as caller and is refused.
 
 `cast` can be used for the innermost layer to encode `data`:
 
@@ -334,18 +348,21 @@ The gas and storage-deposit limits belong to the `Revive.call` extrinsic rather 
 
 ### Reading state
 
-Both views are open and need no authority:
+These views are open and need no authority:
 
 ```bash
 cast call "$WHITELIST" "isGrantedTo(string,address)(bool)" "$LABEL" "$ADDRESS"
 cast call "$WHITELIST" "statusOf(string)(uint8)" "$LABEL"
+cast call "$WHITELIST" "grantExpiresAt(string)(uint64)" "$LABEL"
 ```
 
-A grant that has been spent reads `false`, so `isGrantedTo` also distinguishes an unused grant from a consumed one. `$WHITELIST` is the `DotnsNameWhitelist` address for the target network, read from the protocol registry under the `nameWhitelist` key or taken from the [deployment manifest](#addresses), never hardcoded across networks.
+A grant that has been spent or has expired reads `false`, so `isGrantedTo` also distinguishes a live grant from a consumed or lapsed one. `grantExpiresAt` returns the timestamp a live grant expires at, and zero when the label holds none. `$WHITELIST` is the `DotnsNameWhitelist` address for the target network, read from the protocol registry under the `nameWhitelist` key or taken from the [deployment manifest](#addresses), never hardcoded across networks.
 
-### Configuration is Root too
+### Configuration is Root or the maintainer account
 
-`setWindow`, `setMaxClaimants`, `setMaxReasonBytes` and `setMaxGrantBatch` are on the same gate, so the deploy cannot configure the whitelist and the values `initialize` sets are what a fresh network starts with. Changing any of them later costs a governance action, so check the defaults in `DotnsConstants` are the ones you want at launch.
+`setWindow`, `setMaxClaimants`, `setMaxReasonBytes`, `setMaxGrantBatch` and `setGrantDuration` accept Root or the maintainer account. The deploy cannot configure them, so the values `initialize` sets are what a fresh network starts with; check the defaults in `DotnsConstants` are the ones you want at launch.
+
+The maintainer account can move a value only in the direction that cannot disrupt what is under way. It can raise `setMaxGrantBatch` and `setGrantDuration` but not lower them. It never opens a request window: it can only lengthen one that Root opened or scheduled, up to `WHITELIST_MAINTAINER_MAX_WINDOW` from its opening. While a window is open or scheduled it can only raise `setMaxClaimants` and `setMaxReasonBytes`. Root can set any value.
 
 ## Deterministic addresses (CREATE3)
 
@@ -371,7 +388,7 @@ Choosing and changing addresses:
 
 Two other manifest entries are not CREATE3-derived: `LabelStoreBeacon` and `UserStoreBeacon`. They are deployed inside the `StoreFactory` initialiser, which runs by delegatecall from the proxy constructor, so they are owned by the `StoreFactory` proxy and their addresses are `keccak(StoreFactory proxy, nonce)`. Owning them from the proxy is what keeps store-implementation upgrades available across a factory upgrade: the beacons answer to an address whose logic can be replaced, rather than to the code deployed on day one. They stay put across resets while the initialiser is unchanged, but a change to it can move them. This is deliberate: only the core CREATE3 contracts are guaranteed stable, so do not treat the beacon addresses as network-stable, read them from the manifest or the factory.
 
-The one address that is not CREATE3-derived is the CREATE3 factory itself: it bootstraps the scheme, so it cannot deploy itself. The first deploy stage deploys it directly and records it on the protocol registry under the `CREATE3_FACTORY` key; every later stage resolves it from there rather than from an environment variable. Because every other address is derived from the factory's address, the factory must sit at the same address on each chain for the rest of the set to match. Deploy it as the deployer's first transaction on a fresh account (or through a deterministic singleton deployer) so its nonce-derived address is identical across chains.
+The one address that is not CREATE3-derived is the CREATE3 factory itself: it bootstraps the scheme, so it cannot deploy itself. The first deploy stage deploys it directly and records it on the protocol registry under the `CREATE3_FACTORY` key; every later stage resolves it from there rather than from an environment variable. Because every other address is derived from the factory's address, the factory must sit at the same address on each chain for the rest of the set to match. Deploy it as the deployer's first transaction on a fresh account (or through a deterministic singleton deployer) so its nonce-derived address is identical across chains. Every factory deploy uses the canonical code in `scripts/deploy/Create3FactoryCode.sol`, so the factory has the same codehash on every chain. A factory passed in through `CREATE3_FACTORY` must run that code, otherwise the stage fails: any contract can sit at a configured address, and only the genuine factory deploys to the addresses the pipeline predicts. The canonical code is the `Create3Factory` build apart from the compiler metadata, which hashes the sources and the compiler settings, so any edit to them, comments included, changes it. Unit tests check this, and the canonical code is never regenerated: any other codehash would make the scripts reject the live factory.
 
 ### Occupied addresses, and what a resume will adopt
 
@@ -381,22 +398,22 @@ The pipeline adopts an occupant only when its runtime code is what this run woul
 
 Matching works in two steps, in `BaseDeployer._requireExpectedCode`:
 
-- An exact codehash match against the artefact is accepted immediately. This covers every contract without constructor-set immutables, `ERC1967Proxy` included.
-- Otherwise the artefact carries immutables, whose values are baked into runtime code, so no fixed codehash exists to compare against. The pipeline deploys the artefact twice locally, with this run's constructor arguments, and compares the occupant against those references. Bytes that agree across both references are what those arguments produce and must match. Bytes that differ between them are address-derived and vary on every honest deploy, so they are skipped.
+- For an artefact without immutables, an exact codehash match is accepted immediately. This covers `ERC1967Proxy` and every plain contract. An artefact with immutables never takes this path: the artefact's runtime code has its immutables zeroed, so an occupant built with zeroed immutables would match it.
+- Otherwise the artefact carries immutables, whose values are baked into runtime code, so no fixed codehash exists to compare against. The pipeline deploys the artefact twice locally, with this run's constructor arguments, and compares the occupant against those references. Bytes that agree across both references are what those arguments produce and must match. Bytes that differ between them are address-derived and vary on every honest deploy, so they are left out of that comparison and checked by value instead: a word that holds the reference copy's own address must hold the occupant's own address, and a word that holds an address the constructor deployed must point at the same code.
 
 The reference copies are throwaway and are deployed with broadcasting paused, so they are never sent as transactions.
 
 That second step is what rejects a genuine artefact deployed against someone else's constructor arguments: a real `DotnsPopLens` pointed at an attacker's protocol registry has the right length and shape, and differs only in the values its constructor wrote.
 
-**What the bytecode check cannot cover.** Immutables whose values are address-derived are indistinguishable between an honest deploy and any other, because they legitimately differ every time. Only `UUPSUpgradeable.__self` is in that class now, and every UUPS implementation carries it, so the masking handles it uniformly. `StoreFactory` used to be the case that mattered, because it minted its own beacons into immutables; behind a proxy it holds the beacons and `protocolRegistry` in storage and carries no immutables of its own, so its implementation compares exactly. Immutables set from a constructor argument stay inside the comparison, which is what rejects an artefact built against someone else's addresses: `DotnsPopLens.protocolRegistry` and `DotnsFlatPricing.deposit` are the two that remain. An owner is never covered here, since `Ownable` keeps it in storage rather than runtime code; the wire stage's `owner()` assertions cover it instead.
+**What the bytecode check cannot cover.** Address-derived immutables legitimately differ on every deploy, so they are checked by value, not by bytes. Only `UUPSUpgradeable.__self` is in that class now, and every UUPS implementation carries it, so an occupant's `__self` must be its own address. `StoreFactory` used to be the case that mattered, because it minted its own beacons into immutables; behind a proxy it holds the beacons and `protocolRegistry` in storage and carries no immutables of its own, so its implementation compares exactly. Immutables set from a constructor argument stay inside the comparison, which is what rejects an artefact built against someone else's addresses: `DotnsPopLens.protocolRegistry`, `DotnsFlatPricing.deposit` and `DotnsCostModelRegistry.protocolRegistry` are the ones that remain. Proxy storage is never covered here, since it is not runtime code: that includes the protocol registry's owner and each contract's `protocolRegistry` pointer. Every contract reads its bootstrap owner through that pointer, so a genuine proxy initialised against someone else's registry would report any owner that registry chooses. The pipeline therefore adopts an existing proxy only when `DOTNS_RESUME=true` marks the run as a resume. The protocol registry's owner and TLD are asserted as soon as the registry is deployed or adopted, before anything is written through it, and the wire stage asserts them again along with every contract's pointer to this deployment's protocol registry.
 
-The beacons are checked separately. The verification stage asserts that each beacon's code is the `UpgradeableBeacon` artefact, that the factory owns it, and that its implementation is the `LabelStore` or `UserStore` artefact this release builds. None of the three contracts carries immutables, so each comparison is exact.
+The beacons are checked separately. The verification stage asserts that each beacon's code is the `UpgradeableBeacon` artefact, that the factory owns it, and that its implementation is the `LabelStore` or `UserStore` artefact this release builds. None of the three contracts carries immutables, so each comparison is exact apart from the compiler metadata at the end of the code. The metadata hashes the sources and the compiler settings, so it changes with edits that leave the logic untouched, and the beacons and implementations already deployed on live networks carry an earlier build's metadata.
 
-The beacon's own code is pinned before the other two are read, because `owner()` and `implementation()` are views: a bespoke contract can answer them correctly once and differently afterwards. Ownership is asserted because `upgradeLabelStoreImplementation` is `onlyOwner` on the factory, so a beacon owned by anything else leaves every store on the network following an implementation the verified owner cannot rotate.
+The beacon's own code is pinned before the other two are read, because `owner()` and `implementation()` are views: a bespoke contract can answer them correctly once and differently afterwards. Ownership is asserted because `upgradeLabelStoreImplementation` is `onlyRootOrOwner` on the factory, so a beacon owned by anything else leaves every store on the network following an implementation that governance cannot rotate.
 
 **Recovering a burned address.** An occupant that fails the check cannot be evicted: CREATE3 slots are single use. Set `DOTNS_SALT_VERSION` to a value above `1` to move the whole set onto fresh addresses; the salt then gains a `:<version>` suffix. This is a recovery lever, not routine configuration, and every address moves together.
 
-**A note for anyone adding an initialiser.** Proxies are initialised inside the `ERC1967Proxy` constructor, so there is no window in which a deployed proxy is uninitialised. One consequence is easy to trip over: the owner is now an explicit argument rather than the caller, so an initialiser must not call its own `onlyOwner` setters, which would reject the deployer mid-initialisation. Because the initialiser runs during construction, such a revert surfaces as CREATE3's opaque `DeploymentFailed()` rather than the underlying error. Seed values through internal helpers instead.
+**A note for anyone adding an initialiser.** Proxies are initialised inside the `ERC1967Proxy` constructor, so there is no window in which a deployed proxy is uninitialised. One consequence is easy to trip over: the caller during initialisation is the deploying contract, so an initialiser must not call its own `onlyRootOrOwner` setters, which would reject it. Because the initialiser runs during construction, such a revert surfaces as CREATE3's opaque `DeploymentFailed()` rather than the underlying error. Seed values through internal helpers instead.
 
 ### Keeping the factory address stable across chain resets
 
@@ -410,7 +427,7 @@ bun run deploy:all
 
 It runs `deploy:factory` (from the dedicated `dotns-factory` key, which asserts nonce 0 and lands the factory at its deterministic address), then runs the pipeline with `CREATE3_FACTORY` set to that address so `DeployCore` reuses it. On every fresh chain this reproduces the same address set.
 
-The whole pipeline is idempotent, so a re-run resumes an interrupted deploy. Each stage adopts any contract already present at its deterministic address and skips re-initialising an adopted proxy, so rerunning the same command deploys only what is missing and leaves everything already deployed untouched. This is the recovery path when the adapter stalls a transaction part way through.
+The whole pipeline is idempotent, so a re-run resumes an interrupted deploy. Rerun the same command with `DOTNS_RESUME=true`: each stage adopts any contract already present at its deterministic address and skips re-initialising an adopted proxy, so the rerun deploys only what is missing and leaves everything already deployed untouched. Without `DOTNS_RESUME=true`, a stage that finds a proxy already at its address aborts. This is the recovery path when the adapter stalls a transaction part way through.
 
 Idempotent is not the same as always succeeding. Both adoption and the final verification compare what is on chain against the artefacts of the release being run, so a chain that has moved away from them fails rather than reporting a clean no-op. Rotating a store implementation through `StoreFactory.upgradeLabelStoreImplementation` is the case to expect: verification then fails on the beacon implementation until the release being run is the one that was rotated to. Re-running a stage against a chain that is ahead of, or diverged from, the checked-out release is therefore not a safe no-op.
 
@@ -422,6 +439,8 @@ ACCOUNT_NAME=dotns-factory RPC_URL=paseo bun run deploy:factory
 # 2. run the pipeline reusing it (the shared pipeline/upgrade key can be at any nonce)
 CREATE3_FACTORY=0xYourFactory bun run deploy
 ```
+
+On a local dev chain that can impersonate accounts, `FACTORY_UNLOCKED_SENDER=<factory deployer address>` makes `deploy:factory` send through the node's unlocked accounts in place of a keystore. The Deploy Contracts workflow uses it with `anvil_impersonateAccount`, so CI reproduces the canonical factory address without the factory key, which only the release workflows read.
 
 With `CREATE3_FACTORY` unset, `DeployCore` mints a fresh factory as before. On the next reset, `deploy:all` redeploys the factory from the same single-purpose key (nonce 0 again on the fresh genesis) to reproduce the same factory address.
 
@@ -465,11 +484,11 @@ If the adapter is not responding, confirm Docker is running and that port 8545 i
 
 If the deploy script says PRIVATE_KEY is required, the configured ACCOUNT_NAME has not yet been imported into the Foundry keystore. Populate .env once, or provide PRIVATE_KEY and ACCOUNT_PASSWORD through the shell environment.
 
-If the deploy script fails after importing the key, .env is intentionally left in place. Correct the failed field or network issue and rerun the same command.
+If the deploy script fails after importing the key, .env is intentionally left in place. Correct the failed field or network issue and rerun the same command, with `DOTNS_RESUME=true` if a stage had already deployed contracts.
 
 If the deploy script succeeds, .env should be gone. Future runs should use the keystore account and should not require the deployer private key.
 
-If a stage fails part way through, rerun the same command. Each stage adopts any contract already at its deterministic address and skips re-initialising an adopted proxy, so the rerun resumes from where it stopped and deploys only what is missing. Later stages read the deployment manifest for wire-up, so if you edit the manifest by hand keep it consistent with what is actually on chain, or the wire-up can fail.
+If a stage fails part way through, rerun the same command with `DOTNS_RESUME=true`. Each stage adopts any contract already at its deterministic address and skips re-initialising an adopted proxy, so the rerun resumes from where it stopped and deploys only what is missing. Later stages read the deployment manifest for wire-up, so if you edit the manifest by hand keep it consistent with what is actually on chain, or the wire-up can fail.
 
 A failure naming a beacon implementation or an unexpected occupant usually means the chain and the checked-out release disagree rather than that anything is wrong on chain. Check out the release the chain is actually running before rerunning.
 
@@ -506,24 +525,19 @@ this repository depends on that: the store migration reads its holders from the 
 question about this network. Use an archive node, or Blockscout at
 `https://blockscout-paseo-next.polkadot.io`.
 
-### Broadcast order
-
-[`docs/PASEO-V110-RUNBOOK.md`](./docs/PASEO-V110-RUNBOOK.md) is the step list for the in-place
-upgrade to v1.1.0, with the order, why it is fixed, and what to check after each step.
-
 ### The deployed code is not always the code in a release
 
 This network's proxies are upgraded in place from the `dev/paseo-upgrades` branch, which is
-never merged to `master`, so no release tag describes what they run. Two consequences that look
-like faults and are not:
+never merged to `master`, so no release tag describes what they run exactly:
 
-- `verify --tag` reports the `registrarController` key as drift, permanently. The deployed
-  implementation carries a retained storage slot that keeps `protocolRegistry` where the live
-  proxy has it; an implementation built from the tag reads that field as the zero address and
-  bricks the contract, so the branch build is the only deployable one. Every other key verifies.
-  A second drifting key is a real finding.
-- `protocolVersion()` names the release the deployment tracks, and is accurate for every contract
-  but that one, which runs a superset differing only in storage-slot constants.
+- `DotnsProtocolRegistry`, `DotnsRegistrar`, `DotnsRegistrarController`, `DotnsPopController`
+  and the `UserStore` beacon run the release's code with storage offsets sized to the live
+  proxies: gaps that account for fields Paseo received earlier, and a retained whitelist slot in
+  `DotnsRegistrarController`. An implementation built from the tag misplaces their fields, so the
+  branch build is the only deployable one.
+- `protocolVersion()` names the release the deployment tracks. `verify --tag` compares each
+  declared codehash with the code executing on chain, and `DeclareRelease` reads the codehashes
+  it declares from the chain, so every key verifies. A drifting key is a real finding.
 
 Before broadcasting, re-run `scripts/shell/verify-snapshots.sh` against the network. It compares
 every snapshot with the implementation actually deployed, which is the only check that catches a

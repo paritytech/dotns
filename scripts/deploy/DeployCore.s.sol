@@ -52,6 +52,10 @@ contract DeployCore is BaseDeployer {
             abi.encodeCall(DotnsProtocolRegistry.initialize, (owner, tldLabel())),
             "DotnsProtocolRegistry"
         );
+        // An adopted registry keeps the arguments its first deploy was initialised with, and
+        // anyone can make that first deploy. Every later stage trusts it, so its owner and TLD
+        // must be this run's before anything is written through it.
+        _requireRegistryConfig(proxy, owner);
     }
 
     function _deployStoreFactory(address owner, address protocolRegistry) internal {
@@ -59,7 +63,7 @@ contract DeployCore is BaseDeployer {
             _broadcastDeployUups(
                 owner,
                 "StoreFactory.sol:StoreFactory",
-                abi.encodeCall(StoreFactory.initialize, (owner, protocolRegistry)),
+                abi.encodeCall(StoreFactory.initialize, (protocolRegistry)),
                 "StoreFactory"
             )
         );
@@ -92,7 +96,7 @@ contract DeployCore is BaseDeployer {
             "DotnsRegistrar.sol:DotnsRegistrar",
             abi.encodeCall(
                 DotnsRegistrar.initialize,
-                (owner, "Dotns", "Dotns", IDotnsProtocolRegistry(protocolRegistry))
+                ("Dotns", "Dotns", IDotnsProtocolRegistry(protocolRegistry))
             ),
             "DotnsRegistrar"
         );
@@ -109,7 +113,7 @@ contract DeployCore is BaseDeployer {
             owner,
             "DotnsReverseResolver.sol:DotnsReverseResolver",
             abi.encodeCall(
-                DotnsReverseResolver.initialize, (owner, IDotnsProtocolRegistry(protocolRegistry))
+                DotnsReverseResolver.initialize, (IDotnsProtocolRegistry(protocolRegistry))
             ),
             "DotnsReverseResolver"
         );
@@ -125,9 +129,7 @@ contract DeployCore is BaseDeployer {
         proxy = _broadcastDeployUups(
             owner,
             "DotnsRegistry.sol:DotnsRegistry",
-            abi.encodeCall(
-                DotnsRegistry.initialize, (owner, IDotnsProtocolRegistry(protocolRegistry))
-            ),
+            abi.encodeCall(DotnsRegistry.initialize, (IDotnsProtocolRegistry(protocolRegistry))),
             "DotnsRegistry"
         );
     }

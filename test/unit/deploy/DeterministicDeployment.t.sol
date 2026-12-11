@@ -2,6 +2,7 @@
 pragma solidity ^0.8.34;
 
 import {Test} from "forge-std/Test.sol";
+import {VmSafe} from "forge-std/Vm.sol";
 
 import {Create3Factory} from "../../../contracts/deploy/Create3Factory.sol";
 import {DotnsPopLens} from "../../../contracts/registrars/DotnsPopLens.sol";
@@ -12,6 +13,8 @@ import {IDotnsProtocolRegistry} from "../../../contracts/registry/IDotnsProtocol
 import {DotnsReverseResolver} from "../../../contracts/resolvers/DotnsReverseResolver.sol";
 import {StoreFactory} from "../../../contracts/store/StoreFactory.sol";
 import {DotnsConstants} from "../../../contracts/utils/DotnsConstants.sol";
+
+import {Create3FactoryCode} from "../../../scripts/deploy/Create3FactoryCode.sol";
 
 import {DeterministicDeploymentHarness} from "./DeterministicDeploymentHarness.t.sol";
 
@@ -37,6 +40,17 @@ contract DeterministicDeploymentTest is Test {
         // Mirror DeployCore: bootstrap the factory and prime it as the override
         // so the protocol registry can be deployed through it.
         factory = Create3Factory(payable(deployer.bootstrapCreate3Factory(owner)));
+    }
+
+    /// @notice Skips the calling test when it runs under `forge coverage`.
+    /// @dev Coverage runs tests against its own instrumented build, but the deployer reads each
+    ///      artefact's immutable offsets from the normal build in `out/`. The two builds place
+    ///      immutables differently, so an address-derived immutable such as
+    ///      `UUPSUpgradeable.__self` is not masked and an honest resume is rejected. Real deploys
+    ///      read a single build, so this only affects tests that adopt an immutable-carrying
+    ///      artefact, and only under coverage. The regular test run still covers them.
+    function _skipUnderCoverage() private {
+        if (vm.isContext(VmSafe.ForgeContext.Coverage)) vm.skip(true);
     }
 
     /// @notice An occupied CREATE3 address holding code this run would not have deployed is a
@@ -139,6 +153,8 @@ contract DeterministicDeploymentTest is Test {
     ///      from the occupant exactly where the comparison must skip. A check that compared
     ///      those bytes would force a salt bump on every interrupted run.
     function test_resume_adopts_an_immutable_carrying_artefact() public {
+        _skipUnderCoverage();
+
         address first =
             deployer.deployCreate3(owner, "StoreFactory.sol:StoreFactory", "", "StoreFactory");
         address second =
@@ -307,7 +323,7 @@ contract DeterministicDeploymentTest is Test {
 
     function test_reusedFactoryMakesAddressesDeployerIndependent() public {
         // A CREATE3 factory deployed once, independently of any pipeline run.
-        Create3Factory shared = new Create3Factory();
+        Create3Factory shared = Create3Factory(payable(Create3FactoryCode.deploy()));
 
         // Two separate deployer runs that reuse the same factory must predict
         // the same address, even though neither minted it.
@@ -338,7 +354,7 @@ contract DeterministicDeploymentTest is Test {
     }
 
     function test_ensureReusesConfiguredFactory() public {
-        Create3Factory preDeployed = new Create3Factory();
+        Create3Factory preDeployed = Create3Factory(payable(Create3FactoryCode.deploy()));
         vm.setEnv("CREATE3_FACTORY", vm.toString(address(preDeployed)));
 
         DeterministicDeploymentHarness reuse = new DeterministicDeploymentHarness();
@@ -351,6 +367,66 @@ contract DeterministicDeploymentTest is Test {
 
         // Reset so later tests mint their own factory.
         vm.setEnv("CREATE3_FACTORY", vm.toString(address(0)));
+    }
+
+    /// @notice An occupant whose `UUPSUpgradeable.__self` holds another address is rejected.
+    /// @dev The byte comparison skips address-derived words, so the genuine artefact deployed
+    ///      elsewhere and copied here matches everywhere else. Its `__self` names the original
+    ///      address, which an honest deploy at this one never writes.
+    function test_an_occupant_with_a_foreign_self_address_is_rejected() public {
+        _skipUnderCoverage();
+        address elsewhere =
+            deployer.deployCreate3(owner, "StoreFactory.sol:StoreFactory", "", "Elsewhere");
+        vm.etch(deployer.predictCreate3("StoreFactory", "contract"), elsewhere.code);
+
+        _assertAdoptionRejected("StoreFactory.sol:StoreFactory", "", "StoreFactory");
+    }
+
+    /// @notice An occupant built with zeroed immutables is rejected.
+    /// @dev `vm.getDeployedCode` zeroes immutables, so a codehash fast path would match it.
+    function test_an_occupant_with_zeroed_immutables_is_rejected() public {
+        _skipUnderCoverage();
+        vm.etch(
+            deployer.predictCreate3("StoreFactory", "contract"),
+            vm.getDeployedCode("StoreFactory.sol:StoreFactory")
+        );
+
+        _assertAdoptionRejected("StoreFactory.sol:StoreFactory", "", "StoreFactory");
+    }
+
+    /// @notice A configured factory whose code is not the canonical factory code is refused.
+    function test_adoptRevertsWhenFactoryCodeIsForeign() public {
+        DeterministicDeploymentHarness fresh = new DeterministicDeploymentHarness();
+        fresh.initManifest();
+        address impostor = address(new Squatter());
+        vm.expectRevert(
+            bytes("Create3Factory: code at factory address is not the canonical factory code")
+        );
+        fresh.adoptCreate3Factory(impostor);
+    }
+
+    /// @notice Code an earlier build of the same logic deployed matches: only its metadata differs.
+    function test_runsBuildOfIgnoresTheMetadata() public {
+        _skipUnderCoverage();
+        bytes memory code = vm.getDeployedCode("UserStore.sol:UserStore");
+        address target = makeAddr("earlier-build");
+
+        // The byte before the two length bytes sits inside the metadata.
+        code[code.length - 3] = bytes1(uint8(code[code.length - 3]) ^ 0xff);
+        vm.etch(target, code);
+        assertTrue(deployer.runsBuildOf(target, "UserStore.sol:UserStore"), "metadata edit");
+
+        vm.etch(target, bytes.concat(code, hex"00"));
+        assertFalse(deployer.runsBuildOf(target, "UserStore.sol:UserStore"), "length change");
+
+        bytes memory lengthEdit = bytes.concat(code);
+        lengthEdit[code.length - 1] = bytes1(uint8(code[code.length - 1]) ^ 0x01);
+        vm.etch(target, lengthEdit);
+        assertFalse(deployer.runsBuildOf(target, "UserStore.sol:UserStore"), "length bytes edit");
+
+        code[0] = bytes1(uint8(code[0]) ^ 0xff);
+        vm.etch(target, code);
+        assertFalse(deployer.runsBuildOf(target, "UserStore.sol:UserStore"), "logic edit");
     }
 
     function test_adoptRevertsWhenFactoryHasNoCode() public {
@@ -371,6 +447,8 @@ contract DeterministicDeploymentTest is Test {
     }
 
     function test_reDeployAdoptsProxyWithoutReinitialising() public {
+        _skipUnderCoverage();
+
         bytes memory initData = abi.encodeCall(DotnsProtocolRegistry.initialize, (owner, "dot"));
         address first = deployer.deployUups(
             owner,
@@ -378,14 +456,32 @@ contract DeterministicDeploymentTest is Test {
             initData,
             "DotnsProtocolRegistry"
         );
+        // CREATE3 is permissionless, so a proxy already at the address may not be this
+        // deployment's: without an explicit resume the run refuses to adopt it. Both halves stay
+        // in one test because `vm.setEnv` is process-wide and tests run in parallel.
+        vm.expectRevert(
+            bytes(
+                "DotnsProtocolRegistry: proxy already deployed. Set DOTNS_RESUME=true to adopt it "
+                "when resuming this deployment, or bump DOTNS_SALT_VERSION."
+            )
+        );
+        deployer.deployUups(
+            owner,
+            "DotnsProtocolRegistry.sol:DotnsProtocolRegistry",
+            initData,
+            "DotnsProtocolRegistry"
+        );
+
         // A resumed run adopts the proxy and must NOT call initialize again, which
         // would revert on an already-initialised proxy.
+        vm.setEnv("DOTNS_RESUME", "true");
         address second = deployer.deployUups(
             owner,
             "DotnsProtocolRegistry.sol:DotnsProtocolRegistry",
             initData,
             "DotnsProtocolRegistry"
         );
+        vm.setEnv("DOTNS_RESUME", "false");
         assertEq(second, first, "re-run adopts the existing proxy");
         assertEq(DotnsProtocolRegistry(second).owner(), owner, "proxy stays initialised");
     }
@@ -440,7 +536,7 @@ contract DeterministicDeploymentTest is Test {
         addr.storeFactory = deployer.deployUups(
             owner,
             "StoreFactory.sol:StoreFactory",
-            abi.encodeCall(StoreFactory.initialize, (owner, addr.protocolRegistry)),
+            abi.encodeCall(StoreFactory.initialize, (addr.protocolRegistry)),
             "StoreFactory"
         );
 
@@ -449,21 +545,21 @@ contract DeterministicDeploymentTest is Test {
         addr.registrar = deployer.deployUups(
             owner,
             "DotnsRegistrar.sol:DotnsRegistrar",
-            abi.encodeCall(DotnsRegistrar.initialize, (owner, "Dotns", "Dotns", registry)),
+            abi.encodeCall(DotnsRegistrar.initialize, ("Dotns", "Dotns", registry)),
             "DotnsRegistrar"
         );
 
         addr.reverseResolver = deployer.deployUups(
             owner,
             "DotnsReverseResolver.sol:DotnsReverseResolver",
-            abi.encodeCall(DotnsReverseResolver.initialize, (owner, registry)),
+            abi.encodeCall(DotnsReverseResolver.initialize, (registry)),
             "DotnsReverseResolver"
         );
 
         addr.registry = deployer.deployUups(
             owner,
             "DotnsRegistry.sol:DotnsRegistry",
-            abi.encodeCall(DotnsRegistry.initialize, (owner, registry)),
+            abi.encodeCall(DotnsRegistry.initialize, (registry)),
             "DotnsRegistry"
         );
 

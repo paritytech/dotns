@@ -8,6 +8,7 @@ import {IDotnsStore} from "./IDotnsStore.sol";
 import {ILabelStore} from "./ILabelStore.sol";
 import {IDotnsProtocolRegistry} from "../registry/IDotnsProtocolRegistry.sol";
 import {StoreAuth} from "../utils/StoreAuth.sol";
+import {DotnsConstants} from "../utils/DotnsConstants.sol";
 
 /// @title LabelStore
 /// @notice Permanent per-user dotNS label store.
@@ -142,6 +143,7 @@ contract LabelStore is Initializable, ILabelStore {
         if (offset >= total) return new string[](0);
 
         uint256 available = total - offset;
+        if (limit > DotnsConstants.MAX_PAGE_SIZE) limit = DotnsConstants.MAX_PAGE_SIZE;
         uint256 count = limit < available ? limit : available;
 
         labels = new string[](count);
@@ -164,6 +166,7 @@ contract LabelStore is Initializable, ILabelStore {
         if (offset >= total) return new bytes32[](0);
 
         uint256 available = total - offset;
+        if (limit > DotnsConstants.MAX_PAGE_SIZE) limit = DotnsConstants.MAX_PAGE_SIZE;
         uint256 count = limit < available ? limit : available;
 
         labelhashes = new bytes32[](count);

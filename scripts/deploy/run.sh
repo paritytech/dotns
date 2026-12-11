@@ -30,8 +30,8 @@
 # Env vars (read from `.env` if present, otherwise from the shell):
 #   ACCOUNT_NAME       Foundry keystore account passed to forge as --account.
 #                      Defaults to `dotns-deploy`.
-#   ACCOUNT_PASSWORD   Password passed to cast/forge as --password. Prompted
-#                      interactively when not set.
+#   ACCOUNT_PASSWORD   Password cast/forge read from an owner-only file.
+#                      Prompted interactively when not set.
 #   PRIVATE_KEY        Hex-encoded deployer private key, with or without 0x.
 #                      Required only when ACCOUNT_NAME has not yet been
 #                      imported into the Foundry keystore.
@@ -43,6 +43,9 @@
 #   DOTNS_RELEASE_TAG  Release the final stage declares on chain, bare semver.
 #                      Defaults to the tag the checkout sits exactly on;
 #                      required otherwise (see below).
+#   DOTNS_RESUME       Set to `true` to adopt proxies an earlier run of this
+#                      deployment already created. Without it, a proxy found
+#                      at its address aborts the stage (see below).
 #
 # Extra forge flags are forwarded verbatim to every stage, e.g.
 #   ./scripts/deploy/run.sh '--slow --timeout 1000'
@@ -54,6 +57,8 @@ set -euo pipefail
 # deploy so both use identical account handling.
 # shellcheck source=scripts/deploy/_account.sh
 . "$(dirname "$0")/_account.sh"
+# shellcheck source=scripts/deploy/_gas_price.sh
+. "$(dirname "$0")/_gas_price.sh"
 
 # Pipeline-only default; .env has already been loaded by _account.sh.
 
@@ -64,6 +69,13 @@ set -euo pipefail
 # wrong one, which no setter can correct afterwards.
 if [ -n "${DOTNS_TLD:-}" ]; then
   export DOTNS_TLD
+fi
+
+# CREATE3 is permissionless, so a proxy already at its address may have been
+# planted by someone else. The stages refuse to adopt one unless this run is an
+# explicit resume of the same deployment.
+if [ -n "${DOTNS_RESUME:-}" ]; then
+  export DOTNS_RESUME
 fi
 
 # Release tag WireDeployments declares on the protocol registry, as bare semver
@@ -186,6 +198,41 @@ validate_manifest_contracts() {
   return "$failed"
 }
 
+# dotNS needs two pallet-revive runtime features: `callerIsRoot` on the System
+# precompile, which every governance call checks, and the personhood precompile,
+# which pricing, registration and transfers read. A runtime missing either still
+# accepts the deploy and verification, then reverts on those calls, so check both
+# before broadcasting anything. Anvil has neither and stands in for them with
+# mocks, so a deploy rehearsal there skips the check.
+require_runtime_features() {
+  local client
+  if ! client=$(cast client --rpc-url "$RPC_URL" 2>/dev/null); then
+    echo "Could not reach $RPC_URL to check its runtime features." >&2
+    return 1
+  fi
+  if printf '%s' "$client" | grep -qi '^anvil'; then
+    echo "Skipping runtime feature check on anvil."
+    return 0
+  fi
+
+  if ! cast call 0x0000000000000000000000000000000000000900 'callerIsRoot()(bool)' \
+    --rpc-url "$RPC_URL" >/dev/null 2>&1; then
+    echo "The runtime's System precompile has no callerIsRoot; dotNS governance cannot run here." >&2
+    return 1
+  fi
+
+  local personhood
+  personhood=$(cast call 0x000000000000000000000000000000000a010000 \
+    'personhoodStatus(address,bytes32)' "$SENDER" "$(cast format-bytes32-string dotns)" \
+    --rpc-url "$RPC_URL" 2>/dev/null || true)
+  if [ -z "$personhood" ] || [ "$personhood" = "0x" ]; then
+    echo "The runtime has no personhood precompile at 0x0a010000; dotNS pricing and registration cannot run here." >&2
+    return 1
+  fi
+}
+
+require_runtime_features
+
 if [ "${DOTNS_DEPLOY_KEEP_MANIFEST:-0}" != "1" ] && [ -f "$MANIFEST_PATH" ]; then
   ARCHIVE_PATH="${MANIFEST_PATH}.pre-fresh.$(date +%Y%m%d%H%M%S)"
   cp "$MANIFEST_PATH" "$ARCHIVE_PATH"
@@ -208,8 +255,9 @@ stages=(
 for stage in "${stages[@]}"; do
   echo "=== Running $stage ==="
   manifest_backup=$(backup_manifest)
-  # shellcheck disable=SC2086
-  if ! forge script "scripts/deploy/${stage}.s.sol:${stage}" "${common[@]}" $extra; then
+  # shellcheck disable=SC2046,SC2086
+  if ! forge script "scripts/deploy/${stage}.s.sol:${stage}" "${common[@]}" \
+    $(deploy_gas_price_args) $extra; then
     restore_manifest "$manifest_backup"
     echo "Restored manifest after failed stage: $stage" >&2
     exit 1

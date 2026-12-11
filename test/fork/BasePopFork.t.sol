@@ -3,7 +3,6 @@ pragma solidity ^0.8.34;
 
 import {BaseUpgradeFork} from "./BaseUpgradeFork.t.sol";
 import {IDotnsPopController} from "../../contracts/registrars/IDotnsPopController.sol";
-import {IDotnsPopControllerLegacy} from "../../contracts/registrars/IDotnsPopControllerLegacy.sol";
 import {IDotnsProtocolRegistry} from "../../contracts/registry/IDotnsProtocolRegistry.sol";
 import {IPersonhood} from "../../contracts/external/personhood/IPersonhood.sol";
 import {DotnsConstants} from "../../contracts/utils/DotnsConstants.sol";
@@ -11,8 +10,8 @@ import {LabelUtils} from "../../contracts/utils/LabelUtils.sol";
 
 /// @title BasePopFork
 /// @notice Shared PoP issuance flow for the fork tests that swap the PoP resolver, controller and
-///         lens: issues a device name and a personhood name linked to it through the legacy
-///         entrypoints the gateway pallet calls.
+///         lens: issues a device name and a personhood name linked to it through the entrypoints
+///         the gateway pallet calls.
 /// @dev Paseo's PoP resolver holds no links yet, so there is no live link to read back across the
 ///      swap. Writing one through the upgraded pair and reading it back in both directions is
 ///      what proves the pair works together. The labels are chosen to be unregistered on Paseo;
@@ -34,8 +33,8 @@ abstract contract BasePopFork is BaseUpgradeFork {
     }
 
     /// @notice Issues `DEVICE_LABEL`, then `PERSONHOOD_LABEL` linked to it, under a Root origin.
-    /// @dev Goes through `IDotnsPopControllerLegacy`, the selectors the frozen gateway pallet
-    ///      dispatches, so the test covers the path live traffic takes.
+    /// @dev Goes through the selectors the gateway pallet dispatches, so the test covers the path
+    ///      live traffic takes.
     /// @param controller DotnsPopController proxy.
     /// @return personhoodNode Node of the issued personhood name.
     function _issueLinkedPair(address controller) internal returns (bytes32 personhoodNode) {
@@ -45,14 +44,14 @@ abstract contract BasePopFork is BaseUpgradeFork {
         personhoodNode = _nodeOf(PERSONHOOD_LABEL);
         _requireUnregistered(personhoodNode);
 
-        IDotnsPopControllerLegacy(controller)
-            .reserveLiteName(
+        IDotnsPopController(controller)
+            .issueDeviceName(
                 IDotnsPopController.DeviceNameIssuance({
                 label: DEVICE_LABEL, user: popUser, chatKey: _chatKey()
             })
             );
-        IDotnsPopControllerLegacy(controller)
-            .registerBaseName(
+        IDotnsPopController(controller)
+            .issuePersonhoodName(
                 IDotnsPopController.PersonhoodNameIssuance({
                 label: PERSONHOOD_LABEL,
                 user: popUser,

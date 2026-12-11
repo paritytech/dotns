@@ -10,6 +10,7 @@ import os
 import sys
 from collections import defaultdict
 from datetime import datetime, timezone
+from html import escape
 from pathlib import Path
 
 SEVERITY_ORDER = ["High", "Medium", "Low", "Informational"]
@@ -89,9 +90,9 @@ def generate_html(findings):
 
         for finding in items:
             lines.append('<tr class="border-b border-gray-800/50 hover:bg-gray-800/30">')
-            lines.append(f'<td class="py-2 px-3 font-mono {color}">{finding["check"]}</td>')
-            lines.append(f'<td class="py-2 px-3 text-gray-200">{finding["description"]}</td>')
-            lines.append(f'<td class="py-2 px-3 font-mono text-gray-500">{finding["location"]}</td>')
+            lines.append(f'<td class="py-2 px-3 font-mono {color}">{escape(finding["check"])}</td>')
+            lines.append(f'<td class="py-2 px-3 text-gray-200">{escape(finding["description"])}</td>')
+            lines.append(f'<td class="py-2 px-3 font-mono text-gray-500">{escape(finding["location"])}</td>')
             lines.append("</tr>")
 
         lines.append("</tbody></table></div>")
@@ -132,6 +133,16 @@ def main():
         if github_output:
             with open(github_output, "a") as file:
                 file.write(f"{key}={value}\n")
+
+    # Slither writes `success: false` and an `error` when it could not analyse the code, with no
+    # findings, which would otherwise read as a clean pass.
+    with open(sys.argv[1]) as file:
+        run = json.load(file)
+    if not run.get("success", False):
+        print(f"Slither failed to run: {run.get('error')}")
+        set_output("result", "Failed - Slither failed to run")
+        set_output("has_details", "false")
+        sys.exit(1)
 
     if not findings:
         set_output("result", "Passed - No issues found")
