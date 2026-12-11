@@ -181,16 +181,15 @@ If ACCOUNT_PASSWORD is not set and the process has a TTY, the runner prompts onc
 
 ## Checking storage layout before an upgrade
 
-Every upgradeable contract is upgraded in place, so its storage layout has to stay compatible with the release a network runs. Before upgrading a network, compare the build with that release:
+Every upgradeable contract is upgraded in place, so its storage layout has to stay compatible with the code a network runs. On this branch that is the code Paseo Asset Hub Next runs, held by the tag of the last broadcast campaign. Before upgrading, compare the build with that tag:
 
 ```bash
-# the release Polkadot Asset Hub declares on chain
-./scripts/deploy/check-storage-layout.sh --network polkadot
-# or any release tag
-./scripts/deploy/check-storage-layout.sh v1.1.0
+./scripts/deploy/check-storage-layout.sh upgrades/<network>-<release>
 ```
 
-It builds the release in a temporary worktree and fails on any slot that moved, was removed or changed type. Appending variables, and shrinking a gap by what was appended before it, pass. CI runs the check against the release Polkadot Asset Hub runs on every pull request that touches the contracts.
+It builds the tag in a temporary worktree and fails on any slot that moved, was removed or changed type. Appending variables, and shrinking a gap by what was appended before it, pass. CI runs the check against the tag named in `.github/workflows/storage-layout.yml` on every pull request that touches the contracts.
+
+A release tag such as `v1.1.0`, and `--network <network>`, which resolves to the release tag a network declares, compare with the release's gap sizes. Both fail on this branch, because Paseo's gaps are shorter.
 
 ## Upgrading a proxy that gained a new configuration value
 
@@ -533,11 +532,17 @@ never merged to `master`, so no release tag describes what they run exactly:
 - `DotnsRegistrarController` runs code that differs from the release. It carries a retained
   storage slot that keeps `protocolRegistry` where the live proxy has it. An implementation built
   from the tag reads that field one slot early, as the zero address, so the branch build is the
-  only deployable one. The difference is in storage-slot constants only.
+  only deployable one. The source differs by that slot alone, and it shifts every storage offset
+  after it in the compiled code.
 - `DotnsProtocolRegistry`, `DotnsRegistrar`, `DotnsPopController` and `UserStore` declare
-  shorter gaps than the release, because Paseo's proxies received fields earlier. Nothing is
-  declared after a gap, so they compile to the release's code; the sizes exist so the layout
-  check accepts the upgrade from what Paseo holds.
+  shorter gaps than the release, because Paseo's proxies received fields earlier, and
+  `DotnsNameWhitelist` keeps an unused declaration of a storage namespace its proxy holds.
+  Nothing is declared after a gap, so their logic is the release's; the declarations exist so the
+  layout check accepts the upgrade from what Paseo holds.
+- The codehashes of those five still differ from a release build, because the metadata the
+  compiler appends covers the source. The same holds for `PopRules`, which imports
+  `DotnsRegistrar`, and for `StoreFactory`, which embeds `UserStore`'s creation code. Compare a
+  codehash on this network with the chain or with a build of this branch.
 - `protocolVersion()` names the release the deployment tracks. `verify --tag` compares each
   declared codehash with the code executing on chain, and `DeclareRelease` reads the codehashes
   it declares from the chain, so every key verifies. A drifting key is a real finding.

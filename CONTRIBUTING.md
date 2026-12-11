@@ -284,6 +284,8 @@ Each fork test forks live Asset Hub state, seeds or reads real on-chain state th
 
 CI wires this in automatically, so an upgrade PR adds fork tests without touching any workflow. The `push_checking` workflow detects `test/fork/**`: when fork tests are present it brings up the ETH-RPC adapter and runs them on a dedicated job that reports an `Upgrade Fork Tests` row in the CI summary; when the directory is empty that job is skipped and no adapter starts. Locally, run the same suite with `bun run test:fork`.
 
+On a `dev/` upgrade branch the shared base contracts stay in `test/fork/` between campaigns, so the job runs on every pull request there and passes with no tests until a campaign adds its own.
+
 While a fork test is in flight, skip it with:
 
 ```bash
