@@ -19,9 +19,9 @@ import {ISystem} from "../../contracts/external/revive/ISystem.sol";
 ///      upgrade preserves the seed proves less than reading what the network already holds, and
 ///      the reads below are what make the assertions about live data rather than about a fixture.
 ///
-///      These are scoped to the upgrade, but on this branch they are not deleted afterwards. The
-///      branch is never merged to master (see `CONTRIBUTING.md`), so the artefacts stay as the
-///      record of what was deployed and the starting point for the next round.
+///      These are scoped to one campaign. The branch is never merged to master (see
+///      `CONTRIBUTING.md`), so a campaign's tests stay after it is broadcast, until the next round
+///      is prepared, and they remain reachable at the campaign's tag.
 /// @custom:security-contact admin@parity.io
 abstract contract BaseUpgradeFork is Test {
     /// @notice Manifest recording the live deployment addresses this fork resolves against.

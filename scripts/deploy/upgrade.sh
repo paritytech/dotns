@@ -9,9 +9,9 @@ set -euo pipefail
 # swap; the simulation is never skipped.
 #
 # Usage:
-#   SCRIPT=UpgradeRegistrar ACCOUNT_NAME=<keystore> RPC_URL=<network> ./scripts/deploy/upgrade.sh
+#   SCRIPT=<UpgradeScript> ACCOUNT_NAME=<keystore> RPC_URL=<network> ./scripts/deploy/upgrade.sh
 #
-#   SCRIPT              Upgrade script name, for example UpgradeRegistrar.
+#   SCRIPT              Name of an upgrade script in scripts/deploy, without the .s.sol suffix.
 #   ACCOUNT_NAME        Foundry keystore account, passed to forge as --account.
 #   RPC_URL             Network RPC alias or URL, same meaning as the deploy runner.
 #   DEPLOYMENT_NETWORK  Optional manifest subdirectory override, same meaning as
@@ -20,7 +20,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
-SCRIPT="${SCRIPT:?set SCRIPT to an upgrade script name, for example UpgradeRegistrar}"
+SCRIPT="${SCRIPT:?set SCRIPT to the name of an upgrade script in scripts/deploy}"
 
 # shellcheck source=scripts/deploy/_account.sh
 . "$(dirname "$0")/_account.sh"
