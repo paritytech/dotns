@@ -26,8 +26,8 @@ question about this network. Use an archive node, or Blockscout at
 
 These proxies are upgraded in place from `dev/paseo-upgrades`, which is never merged to
 `master`, so no release tag describes the code they run exactly. `DEPLOYMENTS.md` has the detail;
-the short version is that several implementations carry storage offsets sized to these proxies,
-only the branch build is deployable, and `verify --tag` still verifies every key against the
+the short version is that `DotnsRegistrarController` carries a retained storage slot, so only
+its branch build is deployable, and `verify --tag` still verifies every key against the
 codehashes `DeclareRelease` read from the chain. A drifting key is a real finding.
 
 Before broadcasting anything against this network, run `scripts/shell/verify-snapshots.sh`

@@ -530,11 +530,14 @@ question about this network. Use an archive node, or Blockscout at
 This network's proxies are upgraded in place from the `dev/paseo-upgrades` branch, which is
 never merged to `master`, so no release tag describes what they run exactly:
 
-- `DotnsProtocolRegistry`, `DotnsRegistrar`, `DotnsRegistrarController`, `DotnsPopController`
-  and the `UserStore` beacon run the release's code with storage offsets sized to the live
-  proxies: gaps that account for fields Paseo received earlier, and a retained whitelist slot in
-  `DotnsRegistrarController`. An implementation built from the tag misplaces their fields, so the
-  branch build is the only deployable one.
+- `DotnsRegistrarController` runs code that differs from the release. It carries a retained
+  storage slot that keeps `protocolRegistry` where the live proxy has it. An implementation built
+  from the tag reads that field one slot early, as the zero address, so the branch build is the
+  only deployable one. The difference is in storage-slot constants only.
+- `DotnsProtocolRegistry`, `DotnsRegistrar`, `DotnsPopController` and `UserStore` declare
+  shorter gaps than the release, because Paseo's proxies received fields earlier. Nothing is
+  declared after a gap, so they compile to the release's code; the sizes exist so the layout
+  check accepts the upgrade from what Paseo holds.
 - `protocolVersion()` names the release the deployment tracks. `verify --tag` compares each
   declared codehash with the code executing on chain, and `DeclareRelease` reads the codehashes
   it declares from the chain, so every key verifies. A drifting key is a real finding.

@@ -64,12 +64,16 @@ git -C "$root" rev-parse --quiet --verify "refs/tags/$ref" >/dev/null || {
 work=$(mktemp -d "${TMPDIR:-/tmp}/dotns-layout.XXXXXX")
 trap 'git -C "$root" worktree remove --force "$work/tree" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 
+# A tag can hold a slash (`upgrades/<network>-<release>`), and the reference is named after a
+# directory, so the directory takes the tag with each slash replaced.
+base=${ref//\//-}
+
 echo "=== Building $ref ==="
 git -C "$root" worktree add --quiet --detach "$work/tree" "$ref"
 (cd "$work/tree" && bash setup.bash >/dev/null 2>&1 \
-  && forge build --force --skip test --skip script --out "$work/$ref-out" >/dev/null)
+  && forge build --force --skip test --skip script --out "$work/$base-out" >/dev/null)
 # The CLI names a reference directory by its basename, which must differ from `build-info`.
-mv "$work/$ref-out/build-info" "$work/$ref"
+mv "$work/$base-out/build-info" "$work/$base"
 
 echo "=== Building the working tree ==="
 # A fresh output directory: an incremental build can leave older build-info files beside the
@@ -87,8 +91,8 @@ for file in $(grep -rlE 'UUPSUpgradeable|Initializable' contracts | xargs grep -
   echo "--- $name"
   if ! npx --no-install @openzeppelin/upgrades-core validate "$work/current/build-info" \
     --contract "$file:$name" \
-    --reference "$ref:$file:$name" \
-    --referenceBuildInfoDirs "$work/$ref"; then
+    --reference "$base:$file:$name" \
+    --referenceBuildInfoDirs "$work/$base"; then
     failed=1
   fi
 done

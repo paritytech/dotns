@@ -1,9 +1,10 @@
 name: Storage Layout
 
 # Every upgradeable dotNS contract is upgraded in place on live networks, so a pull request that
-# moves, removes or retypes a storage slot would corrupt their state. This compares the layout
-# with the release Polkadot Asset Hub declares on chain, the network every release must stay
-# compatible with. Before upgrading another network, run the same script against its release.
+# moves, removes or retypes a storage slot would corrupt their state. On this branch the layouts
+# are sized to the proxies on Paseo Asset Hub Next, so this compares them with the code that
+# network runs: the tag its last campaign left on the branch. Each campaign moves the tag below
+# to its own once it is broadcast.
 on:
   pull_request:
     paths:
@@ -48,5 +49,5 @@ jobs:
 
       - run: bun install
 
-      - name: Compare with the release Polkadot Asset Hub runs
-        run: ./scripts/deploy/check-storage-layout.sh --network polkadot
+      - name: Compare with the code Paseo Asset Hub Next runs
+        run: ./scripts/deploy/check-storage-layout.sh upgrades/paseo-nv2-v1.1.0
