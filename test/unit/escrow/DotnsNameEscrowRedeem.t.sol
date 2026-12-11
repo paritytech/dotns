@@ -14,14 +14,16 @@ import {IPopRules} from "../../../contracts/pop/IPopRules.sol";
 ///         and the deposit settlement that makes the second possible without stranding value.
 /// @dev The defect these cover: reclaim used to gate on the `claimed` flag, which is only set by
 ///      `withdraw`. A holder who released a name and never withdrew removed the label from
-///      circulation permanently. For the zero-amount positions seeded by cross-payer registrations
+///      circulation permanently. For the zero-amount positions seeded by free registrations
 ///      there is nothing to withdraw, so that was the default outcome rather than an edge case.
+/// @notice A contract with no `onERC721Received`, standing in for a simple smart-contract wallet.
+contract NoTokenReceiver {}
+
 contract DotnsNameEscrowRedeemTest is BaseDotns {
     /// @notice 14-char label classifying as NoStatus, so registration seeds a funded position.
     string internal constant FUNDED_LABEL = "redeemlabela01";
 
-    /// @notice 6-char digit-free label classifying as Personhood, registered on the cross-payer
-    ///         path so its deposit position carries a zero amount.
+    /// @notice 6-char digit-free label minted with a zero-amount position.
     string internal constant FREE_LABEL = "redeem";
 
     /// @notice Register `label` for `nameOwner` at `status` and return its tokenId.
@@ -37,45 +39,26 @@ contract DotnsNameEscrowRedeemTest is BaseDotns {
         tokenId = _tokenIdForLabel(label);
     }
 
-    /// @notice Register `label` for `nameOwner` on the cross-payer path (`payer` pays, `nameOwner`
-    ///         receives the name) and return its tokenId.
-    /// @dev A cross-payer registration routes the whole charge to the protocol fee pot and seeds a
-    ///      zero-amount refundable position keyed to `nameOwner`, which is the registration shape
-    ///      that produces a zero-amount position. `nameOwner` must carry `status`, because the
-    ///      controller prices the owner's tier on this path.
-    function _registerCrossPayer(
+    /// @notice Mint `label` to `nameOwner` with a zero-amount position and return its tokenId.
+    /// @dev A free registration seeds a zero-amount position; every paid one locks the price as a
+    ///      deposit, whoever pays. Mints and seeds directly as the controller, which is all the
+    ///      escrow lifecycle reads.
+    function _mintWithZeroPosition(
         string memory label,
-        address nameOwner,
-        address payer,
-        IPopRules.PopStatus status
+        address nameOwner
     )
         internal
         returns (uint256 tokenId)
     {
-        _setUserPopStatus(nameOwner, status);
-
-        bytes32 secret = keccak256(abi.encodePacked(label, nameOwner, block.timestamp));
-        IDotnsRegistrarController.Registration memory registration =
-            IDotnsRegistrarController.Registration({
-                label: label,
-                owner: nameOwner,
-                secret: secret,
-                reserved: true,
-                maxPrice: type(uint256).max,
-                pricingVersion: popRules.pricingVersion()
-            });
-
-        bytes32 commitment = dotnsRegistrarController.makeCommitment(registration);
-        vm.prank(payer);
-        dotnsRegistrarController.commit(commitment);
-
-        vm.warp(block.timestamp + dotnsRegistrarController.minCommitmentAge() + 1);
-
-        uint256 charge = popRules.priceWithoutCheck(label, nameOwner).price;
-        vm.prank(payer);
-        dotnsRegistrarController.register{value: charge}(registration);
-
         tokenId = _tokenIdForLabel(label);
+        vm.startPrank(address(dotnsRegistrarController));
+        dotnsRegistrar.register(tokenId, nameOwner, label);
+        dotnsNameEscrow.deposit(
+            IDotnsNameEscrow.DepositParams({
+                tokenId: tokenId, asset: address(0), amount: 0, recipient: nameOwner
+            })
+        );
+        vm.stopPrank();
     }
 
     /// @notice Approve the escrow for `tokenId` and release it as `caller`.
@@ -228,6 +211,19 @@ contract DotnsNameEscrowRedeemTest is BaseDotns {
         assertFalse(position.claimed, "position is not marked settled by a redeem");
     }
 
+    /// @dev The mint skips the receiver hook, so a contract without one can hold a name. Redeem
+    ///      must return it the same way.
+    function test_redeem_returns_the_name_to_a_contract_without_a_receiver_hook() public {
+        address holder = address(new NoTokenReceiver());
+        uint256 tokenId = _mintWithZeroPosition(FREE_LABEL, holder);
+        _approveAndRelease(tokenId, holder);
+
+        vm.prank(holder);
+        dotnsNameEscrow.redeem(tokenId);
+
+        assertEq(dotnsRegistrar.ownerOf(tokenId), holder);
+    }
+
     function test_redeem_removes_the_token_from_released_enumeration() public {
         uint256 tokenId = _registerAt(FUNDED_LABEL, ed, IPopRules.PopStatus.NoStatus);
         _approveAndRelease(tokenId, ed);
@@ -322,8 +318,7 @@ contract DotnsNameEscrowRedeemTest is BaseDotns {
     ///      right to recover their own name for no consideration whatsoever. `withdraw` is also a
     ///      step a holder has every reason to make before a name can be recycled.
     function test_zero_amount_withdrawal_does_not_forfeit_the_redeem_right() public {
-        uint256 tokenId =
-            _registerCrossPayer(FREE_LABEL, ed, leonardo, IPopRules.PopStatus.Personhood);
+        uint256 tokenId = _mintWithZeroPosition(FREE_LABEL, ed);
         assertEq(_positionOf(tokenId).amount, 0, "this case needs a zero-amount position");
 
         _approveAndRelease(tokenId, ed);
@@ -388,6 +383,30 @@ contract DotnsNameEscrowRedeemTest is BaseDotns {
         assertEq(_positionOf(tokenId).recipient, address(0), "position cleared for re-registration");
     }
 
+    function test_reclaim_hands_the_name_to_a_contract_without_a_receiver_hook() public {
+        uint256 tokenId = _mintWithZeroPosition(FREE_LABEL, ed);
+        _approveAndRelease(tokenId, ed);
+        vm.warp(_positionOf(tokenId).redeemableUntil);
+
+        address newOwner = address(new NoTokenReceiver());
+        vm.prank(address(dotnsRegistrarController));
+        dotnsNameEscrow.reclaim(tokenId, newOwner);
+
+        assertEq(dotnsRegistrar.ownerOf(tokenId), newOwner);
+    }
+
+    /// @dev Custody belongs to a released position only. Taken by the escrow, the name would get
+    ///      a fresh position whose recipient no account can act as.
+    function test_revert_reclaim_to_the_escrow_itself() public {
+        uint256 tokenId = _mintWithZeroPosition(FREE_LABEL, ed);
+        _approveAndRelease(tokenId, ed);
+        vm.warp(_positionOf(tokenId).redeemableUntil);
+
+        vm.prank(address(dotnsRegistrarController));
+        vm.expectRevert(IDotnsNameEscrow.InvalidRecipient.selector);
+        dotnsNameEscrow.reclaim(tokenId, address(dotnsNameEscrow));
+    }
+
     /// @dev Acceptance criterion: the credit has no deadline, so a holder who reappears much later
     ///      is still made whole.
     function test_settled_deposit_stays_claimable_long_after_reclaim() public {
@@ -435,19 +454,14 @@ contract DotnsNameEscrowRedeemTest is BaseDotns {
 
     // the zero-amount case: what the bug actually was
 
-    /// @dev The headline regression test. A cross-payer registration seeds a zero-amount position,
+    /// @dev The headline regression test. A free registration seeds a zero-amount position,
     ///      so its holder has nothing to withdraw and therefore no reason ever to call `withdraw`.
     ///      Under a `released && claimed` reclaim gate that would make the name permanently
     ///      unregisterable.
     function test_zero_amount_release_becomes_reclaimable_without_any_withdrawal() public {
-        uint256 tokenId =
-            _registerCrossPayer(FREE_LABEL, ed, leonardo, IPopRules.PopStatus.Personhood);
+        uint256 tokenId = _mintWithZeroPosition(FREE_LABEL, ed);
 
-        assertEq(
-            _positionOf(tokenId).amount,
-            0,
-            "a cross-payer registration seeds a zero-amount position"
-        );
+        assertEq(_positionOf(tokenId).amount, 0, "a free registration seeds a zero-amount position");
 
         _approveAndRelease(tokenId, ed);
 
@@ -487,8 +501,9 @@ contract DotnsNameEscrowRedeemTest is BaseDotns {
 
         vm.expectEmit(true, true, true, true, address(dotnsNameEscrow));
         emit IDotnsNameEscrow.RedeemWindowUpdated(current, next);
-        vm.prank(owner);
+        _mockCallerIsRoot(true);
         dotnsNameEscrow.updateRedeemWindow(next);
+        _mockCallerIsRoot(false);
 
         assertEq(dotnsNameEscrow.redeemWindow(), next, "the new window is stored");
     }
@@ -496,21 +511,23 @@ contract DotnsNameEscrowRedeemTest is BaseDotns {
     function test_revert_updateRedeemWindow_on_zero() public {
         uint256 min = dotnsNameEscrow.MIN_REDEEM_WINDOW();
 
-        vm.prank(owner);
+        _mockCallerIsRoot(true);
         vm.expectRevert(
             abi.encodeWithSelector(IDotnsNameEscrow.RedeemWindowTooShort.selector, 0, min)
         );
         dotnsNameEscrow.updateRedeemWindow(0);
+        _mockCallerIsRoot(false);
     }
 
     function test_revert_updateRedeemWindow_below_the_floor() public {
         uint256 min = dotnsNameEscrow.MIN_REDEEM_WINDOW();
 
-        vm.prank(owner);
+        _mockCallerIsRoot(true);
         vm.expectRevert(
             abi.encodeWithSelector(IDotnsNameEscrow.RedeemWindowTooShort.selector, min - 1, min)
         );
         dotnsNameEscrow.updateRedeemWindow(min - 1);
+        _mockCallerIsRoot(false);
     }
 
     /// @dev Both bounds are inclusive, so the extremes must be settable rather than one-off
@@ -520,23 +537,26 @@ contract DotnsNameEscrowRedeemTest is BaseDotns {
         uint256 min = dotnsNameEscrow.MIN_REDEEM_WINDOW();
         uint256 max = dotnsNameEscrow.MAX_REDEEM_WINDOW();
 
-        vm.prank(owner);
+        _mockCallerIsRoot(true);
         dotnsNameEscrow.updateRedeemWindow(min);
+        _mockCallerIsRoot(false);
         assertEq(dotnsNameEscrow.redeemWindow(), min, "the floor itself is settable");
 
-        vm.prank(owner);
+        _mockCallerIsRoot(true);
         dotnsNameEscrow.updateRedeemWindow(max);
+        _mockCallerIsRoot(false);
         assertEq(dotnsNameEscrow.redeemWindow(), max, "the ceiling itself is settable");
     }
 
     function test_revert_updateRedeemWindow_above_the_ceiling() public {
         uint256 max = dotnsNameEscrow.MAX_REDEEM_WINDOW();
 
-        vm.prank(owner);
+        _mockCallerIsRoot(true);
         vm.expectRevert(
             abi.encodeWithSelector(IDotnsNameEscrow.RedeemWindowTooLong.selector, max + 1, max)
         );
         dotnsNameEscrow.updateRedeemWindow(max + 1);
+        _mockCallerIsRoot(false);
     }
 
     function test_revert_updateRedeemWindow_from_a_non_owner() public {
@@ -557,8 +577,9 @@ contract DotnsNameEscrowRedeemTest is BaseDotns {
         // the prank and the update would arrive from the test contract instead of the owner.
         uint256 max = dotnsNameEscrow.MAX_REDEEM_WINDOW();
 
-        vm.prank(owner);
+        _mockCallerIsRoot(true);
         dotnsNameEscrow.updateRedeemWindow(max);
+        _mockCallerIsRoot(false);
 
         assertEq(
             _positionOf(tokenId).redeemableUntil,

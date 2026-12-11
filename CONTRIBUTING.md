@@ -227,13 +227,16 @@ Also note:
 ### Local commit checks
 
 The repository ships a pre-commit hook under `.githooks/pre-commit`. `setup.bash`
-installs it by setting `core.hooksPath=.githooks`.
+installs it by setting `core.hooksPath=.githooks` when run with
+`DOTNS_INSTALL_HOOKS=1` (for example `DOTNS_INSTALL_HOOKS=1 bun install`); a plain
+install leaves your git config alone.
 
 The hook validates repository files, including `.github`, while ignoring external
 dependencies under `lib/` and `node_modules/`. It checks structured
 configuration and script files such as YAML, JSON, TOML, shell, Python,
 JavaScript, `.env.example`, and `.gitmodules`; if `actionlint` is installed, it
-also validates GitHub Actions workflow semantics. It then runs `forge fmt`. If
+also validates GitHub Actions workflow semantics, which the File Validation CI job
+always checks. It then runs `forge fmt`. If
 formatting changes any tracked project file, the commit stops so the formatted
 files can be reviewed and staged. Finally it runs `forge build` and fails on
 compiler warnings from project code. Warnings from external dependencies under
@@ -249,7 +252,7 @@ git config core.hooksPath .githooks
 
 The conventions below apply specifically to PRs that upgrade an already-deployed proxy. They are scoped to the lifetime of the PR and must be removed before merge; the cleanup checklist at the end of this section is the gate reviewers enforce.
 
-**Long-lived upgrade branches are the exception, and the rest of this section reads differently on one.** A branch under `dev/` holds the tooling for a network that is upgraded in place and is never merged to `master`: `master` flows into it, never back. The reason the artefacts have to be deleted is that they must not reach `master`, and on a branch that never merges they cannot. Deleting them there would throw away the only record of what was deployed, and the starting point for the next round, in exchange for nothing. So on such a branch the snapshots, upgrade scripts and fork tests stay, and the cleanup checklist below applies to the ordinary case: an upgrade PR that is going to `master`.
+**Long-lived upgrade branches are the exception, and the rest of this section reads differently on one.** A branch under `dev/` holds the tooling for a network that is upgraded in place and is never merged to `master`: `master` flows into it, never back. The reason the artefacts have to be deleted is that they must not reach `master`, and on a branch that never merges they cannot. So on such a branch the snapshots, upgrade scripts and fork tests of a campaign stay after it is broadcast, and the branch is tagged `upgrades/<network>-<release>` as the record of what was deployed. Preparing the next round removes them, and they remain reachable at that tag. The cleanup checklist below applies to the ordinary case: an upgrade PR that is going to `master`.
 
 ### Storage-collision checks
 
@@ -281,6 +284,8 @@ Each fork test forks live Asset Hub state, seeds or reads real on-chain state th
 
 CI wires this in automatically, so an upgrade PR adds fork tests without touching any workflow. The `push_checking` workflow detects `test/fork/**`: when fork tests are present it brings up the ETH-RPC adapter and runs them on a dedicated job that reports an `Upgrade Fork Tests` row in the CI summary; when the directory is empty that job is skipped and no adapter starts. Locally, run the same suite with `bun run test:fork`.
 
+On a `dev/` upgrade branch the shared base contracts stay in `test/fork/` between campaigns, so the job runs on every pull request there and passes with no tests until a campaign adds its own.
+
 While a fork test is in flight, skip it with:
 
 ```bash
@@ -292,7 +297,7 @@ forge test --no-match-path 'test/fork/**'
 Broadcast one upgrade at a time with `scripts/deploy/upgrade.sh`, which lives on the network's `dev/` upgrade branch with the rest of its tooling:
 
 ```bash
-SCRIPT=UpgradeRegistrar ACCOUNT_NAME=<keystore> RPC_URL=<network> ./scripts/deploy/upgrade.sh
+SCRIPT=<UpgradeScript> ACCOUNT_NAME=<keystore> RPC_URL=<network> ./scripts/deploy/upgrade.sh
 ```
 
 It resolves the deployer account and reuses the shared forge flags (`--legacy`, `--slow`, and the gas limit matching the block gas limit), so an upgrade broadcast cannot drift from the deploy pipeline. The simulation is never skipped.
@@ -308,6 +313,17 @@ Operational pitfalls of the local ETH-RPC adapter, each learned the hard way:
 - forge pins a fork by block hash, so the adapter's `--eth-pruning` depth must exceed the longest run; at the default of 1 the second read fails with `Ethereum block not found`.
 - Readiness is not "the port answers": wait until the adapter serves a full latest block body and the block number advances, or the first script call races the warm-up.
 - RPC reads flake under load; wrap chain reads in shell tooling with a small retry and backoff. Never retry a broadcast itself.
+
+### pallet-revive benchmark
+
+Foundry tests run on its in-process EVM, which does not meter weight and proof size the way pallet-revive does. `scripts/bench/revive-bench.mjs` measures the critical paths on pallet-revive itself: gateway issuance, reservations and claims, settlement, `expireReservation`, and the largest governance batches. It dry-runs each one as a Root batch against live Asset Hub state and compares it with the limit it runs under: the gateway's `MaxContractCallWeight`, the extrinsic limit for a user's own call, or the scheduler's limit for a referendum. Nothing is signed or submitted.
+
+```bash
+bun scripts/bench/revive-bench.mjs --network paseo            # contracts live on the network
+forge build && bun scripts/bench/revive-bench.mjs --network paseo --build   # this checkout
+```
+
+`--build` upgrades every proxy and store beacon to the implementations in `out/` inside the same dry run, so a change can be measured before it ships. A path fails above `--fail-at` percent of its limit (95 by default). Paths expected to fail for now are listed in the script's `KNOWN_FAILURES`, each with what clears it: they are reported as known, and the run fails on any other failure, or when a listed path passes, so the list stays current. The `pallet-revive Benchmark` workflow runs both modes on Paseo Asset Hub Next and Polkadot Asset Hub every Monday, and on demand.
 
 ### Cleanup checklist before merging an upgrade PR
 

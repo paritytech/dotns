@@ -30,8 +30,12 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CONTRACT_LIST = join(ROOT, ".github", "abi-contracts.txt");
 const CONSTANTS_SOL = join(ROOT, "contracts", "utils", "DotnsConstants.sol");
 
-// Deployed by the StoreFactory initialiser, so no registry key points at them.
-const UNVERIFIABLE = ["LabelStoreBeacon", "UserStoreBeacon"];
+// Deployed by the StoreFactory initialiser, so no registry key points at them. `verify` checks
+// them through the factory instead (`verifyStoreBeacons`).
+const STORE_BEACONS = [
+  { label: "LabelStoreBeacon", getter: "labelStoreBeacon()(address)", implementation: "LabelStore" },
+  { label: "UserStoreBeacon", getter: "userStoreBeacon()(address)", implementation: "UserStore" },
+];
 
 // Keys the forward check tolerates as unset. Multicall3 is deliberately never registered:
 // registry membership is a trust signal other contracts read, and a generic call forwarder
@@ -43,9 +47,43 @@ const UNSET_TOLERATED = {
   protocolRegistry: "not registered on this network (predates self-registration)",
 };
 
+// Keys that hold an account, not a contract. Unset is normal: the maintainer account stays off
+// until Root sets it. When set, the address is not in the manifest and has no code or declared
+// codehash, so the forward check only records that the key resolves.
+const ACCOUNT_KEYS = {
+  maintainer: "the maintainer account",
+};
+
 // The registry is what a consumer bootstraps from; the factory is what every other address
 // derives from. A manifest without them is not publishable.
 const REQUIRED_LABELS = ["DotnsProtocolRegistry", "Create3Factory"];
+
+// The contract each protocol registry key holds, by manifest name. `WireDeployments` sets the
+// keys at deploy time; this table lets a release publish its addresses under those keys. The
+// Deploy Contracts workflow runs `verify` against a fresh deploy, so a pairing that disagrees
+// with the wiring fails there before it can reach a release.
+const REGISTRY_KEY_CONTRACTS = {
+  protocolRegistry: "DotnsProtocolRegistry",
+  create3Factory: "Create3Factory",
+  registrar: "DotnsRegistrar",
+  controller: "DotnsRegistrarController",
+  registry: "DotnsRegistry",
+  reverseResolver: "DotnsReverseResolver",
+  resolver: "DotnsResolver",
+  contentResolver: "DotnsContentResolver",
+  costModel: "DotnsCostModelRegistry",
+  popRules: "PopRules",
+  storeFactory: "StoreFactory",
+  nameEscrow: "DotnsNameEscrow",
+  nameWhitelist: "DotnsNameWhitelist",
+  popController: "DotnsPopController",
+  popResolver: "DotnsPopResolver",
+  popLens: "DotnsPopLens",
+};
+
+// Keys that are never published: the registry never holds `multicall3`, and `maintainer` holds an
+// account, not a contract.
+const UNPUBLISHED_KEYS = ["multicall3", "maintainer"];
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
@@ -143,6 +181,29 @@ function contractsFromManifest(path) {
     if (!contracts[label]) fail(`${path}: missing ${label}`);
   }
   return contracts;
+}
+
+// The contract name behind every key the registry holds. Fails when DotnsConstants and the
+// pairing table disagree, so a new key cannot ship unpublished.
+function publishedRegistryKeys() {
+  const keys = registryKeys().filter((key) => !UNPUBLISHED_KEYS.includes(key));
+  const unpaired = keys.filter((key) => !REGISTRY_KEY_CONTRACTS[key]);
+  if (unpaired.length > 0) {
+    fail(`no contract paired with registry key(s): ${unpaired.join(", ")}`);
+  }
+  const stale = Object.keys(REGISTRY_KEY_CONTRACTS).filter((key) => !keys.includes(key));
+  if (stale.length > 0) fail(`paired key(s) not in DotnsConstants: ${stale.join(", ")}`);
+  return Object.fromEntries(keys.map((key) => [key, REGISTRY_KEY_CONTRACTS[key]]));
+}
+
+// Every key's address on a network, through the contract the pairing names for it.
+function registryFromManifest(path, contracts) {
+  const registry = {};
+  for (const [key, name] of Object.entries(publishedRegistryKeys())) {
+    if (!contracts[name]) fail(`${path}: missing ${name}, which registry key '${key}' holds`);
+    registry[key] = contracts[name];
+  }
+  return registry;
 }
 
 function writeJson(path, value) {
@@ -643,9 +704,16 @@ function build(args) {
   if (withAddresses) {
     const networks = {};
     for (const [network, { chainId, path }] of committedManifests()) {
-      networks[network] = { chainId, contracts: contractsFromManifest(path) };
+      const contracts = contractsFromManifest(path);
+      // Fails when the network lacks a contract a key names, which `registryKeys` promises.
+      registryFromManifest(path, contracts);
+      networks[network] = { chainId, contracts };
     }
-    writeJson(join(outDir, "deployments.json"), { version: tag, networks });
+    writeJson(join(outDir, "deployments.json"), {
+      version: tag,
+      registryKeys: publishedRegistryKeys(),
+      networks,
+    });
     const names = Object.keys(networks);
     log(`${tag}: ${names.length} network(s): ${names.join(", ")}`);
   } else {
@@ -673,7 +741,11 @@ function validate() {
   const manifests = committedManifests();
   for (const [network, { chainId, path }] of manifests) {
     const contracts = contractsFromManifest(path);
-    log(`${network} (chain ${chainId}): ${Object.keys(contracts).length} addresses`);
+    const registry = registryFromManifest(path, contracts);
+    log(
+      `${network} (chain ${chainId}): ${Object.keys(contracts).length} addresses, ` +
+        `${Object.keys(registry).length} registry keys`,
+    );
   }
   const names = readContractNames();
   const sources = trackedSourceNames();
@@ -749,14 +821,31 @@ function changelog(args) {
 
 // Read from the library that declares them, so adding a contract needs no edit here.
 // PERSONHOOD_CONTEXT is an application identifier that shares the bytes32 shape.
+// Also checks `DotnsConstants.registryKeys()`, the list the registry seeds `keys()` from, names
+// every declared key exactly once.
 function registryKeys() {
   const source = readFileSync(CONSTANTS_SOL, "utf8");
   const keys = [];
+  const declared = [];
   const pattern = /bytes32 internal constant (\w+) = bytes32\("([^"]+)"\)/g;
   for (const [, name, key] of source.matchAll(pattern)) {
-    if (name !== "PERSONHOOD_CONTEXT") keys.push(key);
+    if (name === "PERSONHOOD_CONTEXT") continue;
+    keys.push(key);
+    declared.push(name);
   }
   if (keys.length === 0) fail(`no registry keys found in ${CONSTANTS_SOL}`);
+
+  const body = source.match(/function registryKeys\(\)[^{]*\{([\s\S]*?)\n {4}\}/);
+  if (!body) fail(`no registryKeys() list found in ${CONSTANTS_SOL}`);
+  const listed = [...body[1].matchAll(/keys\[\d+\] = (\w+);/g)].map(([, name]) => name);
+  const missing = declared.filter((name) => !listed.includes(name));
+  const extra = listed.filter((name, i) => !declared.includes(name) || listed.indexOf(name) !== i);
+  if (missing.length > 0 || extra.length > 0) {
+    fail(
+      `DotnsConstants.registryKeys() must list every declared key once; ` +
+        `missing: ${missing.join(", ") || "none"}, unexpected or repeated: ${extra.join(", ") || "none"}`,
+    );
+  }
   return keys;
 }
 
@@ -767,6 +856,23 @@ function cast(args) {
     const detail = (err.stderr || err.message || "").toString().trim().split("\n")[0];
     fail(`cast ${args[0]} failed: ${detail}`);
   }
+}
+
+// The registry's `keys()` as labels, or null on a registry that predates it (the call reverts).
+function listedKeys(rpc, registry) {
+  let raw;
+  try {
+    raw = execFileSync("cast", ["call", registry, "keys()(bytes32[])", "--rpc-url", rpc], {
+      encoding: "utf8",
+      cwd: tmpdir(),
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return null;
+  }
+  return (raw.match(/0x[0-9a-fA-F]{64}/g) ?? []).map((word) =>
+    Buffer.from(word.slice(2), "hex").toString("ascii").replace(/\0+$/, ""),
+  );
 }
 
 // Solidity's bytes32("registrar"): the ASCII bytes, left aligned and right padded.
@@ -791,20 +897,89 @@ function executingCodehash(rpc, addr) {
   return keccakHex(cast(["code", target, "--rpc-url", rpc]));
 }
 
-// Which key holds which contract is asserted at deploy time by
-// `WireDeployments._verifyDeployment`. This checks what deploy time cannot: that the manifest
-// and the chain still agree afterwards, which a set comparison answers without repeating the
-// pairing.
-function verify(args) {
-  const { network, rpc } = args;
-  if (!network || !rpc) fail("verify needs --network and --rpc");
+// Whether `code`, as `eth_getCode` returns it, runs this checkout's build of artefact `name`.
+// Both sides are compared the way hash scheme 2 compares builds: the trailing metadata removed
+// and the digests inside embedded metadata zeroed. The metadata hashes the sources and the
+// compiler settings, so an edit to them, comments included, changes it without changing what
+// runs, and code an earlier build of the same logic deployed still matches. The length, the
+// metadata length and the CBOR marker are compared first, so malformed on-chain code is a
+// mismatch and never aborts the run.
+function runsBuildOf(code, name) {
+  const path = join(ROOT, "out", `${name}.sol`, `${name}.json`);
+  if (!existsSync(path)) fail(`${path} is missing; run \`forge build\` before verify --tag`);
+  const built = JSON.parse(readFileSync(path, "utf8")).deployedBytecode.object.toLowerCase();
+  const deployed = code.toLowerCase();
+  if (deployed.length !== built.length || deployed.slice(-4) !== built.slice(-4)) return false;
+  const marker = deployed.length - 2 * (parseInt(built.slice(-4), 16) + 2);
+  if (marker < 2 || deployed.slice(marker, marker + 2) !== built.slice(marker, marker + 2)) {
+    return false;
+  }
+  const normalise = (hex) => zeroEmbeddedMetadataDigests(stripCborMetadata(name, hex));
+  return normalise(deployed) === normalise(built);
+}
 
-  const manifests = committedManifests();
-  const entry = manifests.get(network);
-  if (!entry) {
-    fail(`no committed manifest for '${network}'; have: ${[...manifests.keys()].join(", ")}`);
+// The store beacons, checked through StoreFactory the way the deploy scripts'
+// `_verifyStoreImplementations` checks them: the factory must point at the beacons the manifest
+// records, and each beacon must be owned by the factory, so governance can rotate every store.
+// With `checkCode` (verify --tag, a checkout at the release) the beacons and the store
+// implementations they follow must also run this build's code, apart from its metadata.
+function verifyStoreBeacons(rpc, contracts, problems, checkCode) {
+  const factory = contracts.StoreFactory;
+  if (!factory) return;
+  for (const { label, getter, implementation } of STORE_BEACONS) {
+    const beacon = cast(["call", factory, getter, "--rpc-url", rpc]);
+    if (contracts[label] && contracts[label].toLowerCase() !== beacon.toLowerCase()) {
+      problems.push(`StoreFactory points ${label} at ${beacon}, but the manifest records ${contracts[label]}`);
+      continue;
+    }
+    const owner = cast(["call", beacon, "owner()(address)", "--rpc-url", rpc]);
+    if (owner.toLowerCase() !== factory.toLowerCase()) {
+      problems.push(`${label} ${beacon} is owned by ${owner}, not the StoreFactory`);
+      continue;
+    }
+    if (checkCode) {
+      if (!runsBuildOf(cast(["code", beacon, "--rpc-url", rpc]), "UpgradeableBeacon")) {
+        problems.push(`${label} ${beacon} does not run the UpgradeableBeacon artefact`);
+        continue;
+      }
+      const target = cast(["call", beacon, "implementation()(address)", "--rpc-url", rpc]);
+      if (!runsBuildOf(cast(["code", target, "--rpc-url", rpc]), implementation)) {
+        problems.push(`${label} follows ${target}, which does not run the ${implementation} artefact`);
+        continue;
+      }
+    }
+    console.log(`  ok   ${label} ${beacon} (owned by the StoreFactory${checkCode ? ", code matches" : ""})`);
+  }
+}
+
+// Checks that the manifest and the chain agree after deploy time: every key resolves to the
+// address a release publishes under it (`registryFromManifest`), and every manifest address is
+// held by a key or known to be unkeyed. `--manifest` points at an uncommitted manifest, such as
+// the one a CI deploy writes, and takes the chain id from its file name.
+function verify(args) {
+  const { rpc } = args;
+  if (!rpc || Boolean(args.network) === Boolean(args.manifest)) {
+    fail("verify needs --rpc and exactly one of --network or --manifest");
+  }
+
+  let network;
+  let entry;
+  if (args.manifest) {
+    const path = resolve(process.cwd(), args.manifest);
+    const match = basename(path).match(/^(\d+)\.json$/);
+    if (!match || !existsSync(path)) fail(`${path} is not a <chain-id>.json manifest`);
+    network = basename(dirname(path));
+    entry = { chainId: Number(match[1]), path };
+  } else {
+    network = args.network;
+    const manifests = committedManifests();
+    entry = manifests.get(network);
+    if (!entry) {
+      fail(`no committed manifest for '${network}'; have: ${[...manifests.keys()].join(", ")}`);
+    }
   }
   const contracts = contractsFromManifest(entry.path);
+  const published = registryFromManifest(entry.path, contracts);
   const byAddress = new Map(
     Object.entries(contracts).map(([label, address]) => [address.toLowerCase(), label]),
   );
@@ -845,6 +1020,7 @@ function verify(args) {
   }
 
   const resolved = new Set();
+  const resolving = new Set();
   for (const key of registryKeys()) {
     const address = cast([
       "call",
@@ -854,6 +1030,12 @@ function verify(args) {
       "--rpc-url",
       rpc,
     ]);
+    if (address !== ZERO_ADDRESS) resolving.add(key);
+    if (Object.hasOwn(ACCOUNT_KEYS, key)) {
+      const state = address === ZERO_ADDRESS ? "unset" : address;
+      console.log(`  skip ${key} ${state} (${ACCOUNT_KEYS[key]}, not a contract)`);
+      continue;
+    }
     if (address === ZERO_ADDRESS) {
       // protocolRegistry's tolerance is transitional and lapses under --tag: passing a tag
       // asserts the network is post-declaration, so the self-key must exist there.
@@ -869,6 +1051,13 @@ function verify(args) {
     const label = byAddress.get(address.toLowerCase());
     if (!label) {
       problems.push(`key '${key}' resolves to ${address}, which is not in the manifest`);
+      continue;
+    }
+    if (published[key] && published[key].toLowerCase() !== address.toLowerCase()) {
+      problems.push(
+        `key '${key}' resolves to ${address} (${label}), but releases publish ` +
+          `${published[key]} (${REGISTRY_KEY_CONTRACTS[key]}) under it`,
+      );
       continue;
     }
     if (cast(["code", address, "--rpc-url", rpc]) === "0x") {
@@ -921,7 +1110,7 @@ function verify(args) {
     registry,
     contracts.Multicall3,
     contracts.DotnsFlatPricing,
-    ...UNVERIFIABLE.map((label) => contracts[label]),
+    ...STORE_BEACONS.map(({ label }) => contracts[label]),
   ]
     .filter(Boolean)
     .map((address) => address.toLowerCase());
@@ -942,11 +1131,27 @@ function verify(args) {
   }
 
 
-  for (const label of UNVERIFIABLE) {
-    if (contracts[label]) {
-      console.log(`  skip ${label} ${contracts[label]} (constructor-deployed)`);
+  // On a registry with `keys()`, the on-chain list must be exactly the keys that resolve.
+  const listed = listedKeys(rpc, registry);
+  if (listed === null) {
+    console.log("  skip keys() (this registry predates it)");
+  } else {
+    for (const key of resolving) {
+      if (!listed.includes(key)) {
+        problems.push(`key '${key}' resolves, but keys() does not list it (run initializeKeys)`);
+      }
+    }
+    for (const key of listed) {
+      if (!resolving.has(key)) {
+        problems.push(`keys() lists '${key}', which is not a DotnsConstants key that resolves`);
+      }
+    }
+    if (listed.every((key) => resolving.has(key)) && [...resolving].every((key) => listed.includes(key))) {
+      console.log(`  ok   keys() lists all ${listed.length} keys that resolve`);
     }
   }
+
+  verifyStoreBeacons(rpc, contracts, problems, Boolean(tag));
 
   if (problems.length > 0) {
     console.error(`[release-metadata] ${problems.length} problem(s) on ${network}:`);
@@ -973,6 +1178,6 @@ else {
       "bases --out <file> | " +
       "abidiff --current <dir> [--previous <dir>] [--previous-tag <name>] [--json <file>] " +
       "[--bases <file>] | " +
-      "verify --network <folder> --rpc <url> [--tag <TAG>]",
+      "verify (--network <folder> | --manifest <path>) --rpc <url> [--tag <TAG>]",
   );
 }

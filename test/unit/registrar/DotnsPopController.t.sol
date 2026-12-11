@@ -71,7 +71,7 @@ contract DotnsPopControllerTests is BaseDotns {
     }
 
     function test_issueDeviceNameWithReservation_reverts_when_origin_is_not_root() public {
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
         vm.expectRevert(IDotnsPopController.NotRoot.selector);
         dotnsPopController.issueDeviceNameWithReservation(
             IDotnsPopController.DeviceNameIssuanceWithReservation({
@@ -233,7 +233,7 @@ contract DotnsPopControllerTests is BaseDotns {
     function test_issuePersonhoodName_reverts_when_origin_is_not_root() public {
         IDotnsPopController.Link memory link = _linkFresh(_validChatKey(0xaa));
 
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
         vm.expectRevert(IDotnsPopController.NotRoot.selector);
         dotnsPopController.issuePersonhoodName(
             IDotnsPopController.PersonhoodNameIssuance({
@@ -269,19 +269,20 @@ contract DotnsPopControllerTests is BaseDotns {
 
     function test_setReservationDuration_shortening_retroactively_expires_live_entries() public {
         _grantPersonhood(ed);
-        // Enqueue alice under the default duration (7 days).
+        // Enqueue alice under the default duration (30 days).
         _reservePop(ed, DEVICE_LABEL_A, _validChatKey(0x01), PERSONHOOD_LABEL_A);
 
         (bool liveBefore, address holderBefore) =
             dotnsPopController.isReservedForClaim(PERSONHOOD_LABEL_A);
         assertTrue(liveBefore);
         assertEq(holderBefore, ed);
-        // Warp 2 days forward (still well within the original 7-day window).
+        // Warp 2 days forward (still well within the original 30-day window).
         vm.warp(block.timestamp + 2 days);
         // Governance shrinks the window to 1 day. The entry's `joinedAt` plus
         // the new duration is now in the past, so the slot is expired.
-        vm.prank(owner);
+        _mockCallerIsRoot(true);
         dotnsPopController.setReservationDuration(1 days);
+        _mockCallerIsRoot(false);
 
         (bool liveAfter,) = dotnsPopController.isReservedForClaim(PERSONHOOD_LABEL_A);
         assertFalse(liveAfter);
@@ -289,7 +290,7 @@ contract DotnsPopControllerTests is BaseDotns {
 
     function test_setReservationDuration_bounds() public {
         uint64 max = dotnsPopController.MAX_RESERVATION_DURATION();
-        vm.startPrank(owner);
+        _mockCallerIsRoot(true);
         dotnsPopController.setReservationDuration(max);
         assertEq(dotnsPopController.reservationDuration(), max);
 
@@ -304,7 +305,7 @@ contract DotnsPopControllerTests is BaseDotns {
             )
         );
         dotnsPopController.setReservationDuration(type(uint64).max);
-        vm.stopPrank();
+        _mockCallerIsRoot(false);
     }
 
     /// @notice At the longest duration, the front user's entry ends no later than the PopRules
@@ -314,8 +315,9 @@ contract DotnsPopControllerTests is BaseDotns {
         public
     {
         uint64 max = dotnsPopController.MAX_RESERVATION_DURATION();
-        vm.prank(owner);
+        _mockCallerIsRoot(true);
         dotnsPopController.setReservationDuration(max);
+        _mockCallerIsRoot(false);
         _reservePop(ed, DEVICE_LABEL_A, _validChatKey(0x01), "longnamebob");
         (, uint64 joinedAt) =
             dotnsPopController.reservationEntry(keccak256(bytes("longnamebob")), 0);
@@ -427,9 +429,9 @@ contract DotnsPopControllerTests is BaseDotns {
         }
     }
 
-    function test_setReservationDuration_reverts_for_non_owner() public {
+    function test_setReservationDuration_reverts_for_a_caller_neither_root_nor_maintainer() public {
         vm.prank(ed);
-        vm.expectRevert(abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", ed));
+        vm.expectRevert(abi.encodeWithSignature("NotRootOrMaintainer(address)", ed));
         dotnsPopController.setReservationDuration(14 days);
     }
 
@@ -961,7 +963,7 @@ contract DotnsPopControllerTests is BaseDotns {
     function test_registered_controller_without_root_origin_cannot_enter_pop_flow() public {
         // The public commit-reveal controller is already a registered controller.
         // Even from that origin, the Root-gate must reject the call.
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
         vm.prank(address(dotnsRegistrarController));
         vm.expectRevert(IDotnsPopController.NotRoot.selector);
         dotnsPopController.issueDeviceNameWithReservation(
@@ -1366,7 +1368,7 @@ contract DotnsPopControllerTests is BaseDotns {
     }
 
     function test_issueDeviceName_reverts_when_origin_is_not_root() public {
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
         vm.expectRevert(IDotnsPopController.NotRoot.selector);
         dotnsPopController.issueDeviceName(
             IDotnsPopController.DeviceNameIssuance({
@@ -1419,7 +1421,7 @@ contract DotnsPopControllerTests is BaseDotns {
     }
 
     function test_reservePersonhoodName_reverts_when_origin_is_not_root() public {
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
         vm.expectRevert(IDotnsPopController.NotRoot.selector);
         dotnsPopController.reservePersonhoodName(
             IDotnsPopController.PersonhoodNameReservation({user: ed, label: PERSONHOOD_LABEL_A})
@@ -1615,22 +1617,24 @@ contract DotnsPopControllerTests is BaseDotns {
     }
 
     function test_revert_setReservationDuration_below_minimum() public {
-        // The setter enforces a floor so a single owner call cannot retroactively
+        // The setter enforces a floor so a single Root call cannot retroactively
         // expire every live queue and pending-claim entry.
         uint64 minDuration = dotnsPopController.MIN_RESERVATION_DURATION();
-        vm.prank(owner);
+        _mockCallerIsRoot(true);
         vm.expectRevert(
             abi.encodeWithSelector(IDotnsPopController.ReservationDurationTooLow.selector, 0)
         );
         dotnsPopController.setReservationDuration(0);
+        _mockCallerIsRoot(false);
 
-        vm.prank(owner);
+        _mockCallerIsRoot(true);
         vm.expectRevert(
             abi.encodeWithSelector(
                 IDotnsPopController.ReservationDurationTooLow.selector, minDuration - 1
             )
         );
         dotnsPopController.setReservationDuration(minDuration - 1);
+        _mockCallerIsRoot(false);
     }
 
     function test_gatewayReserve_stashes_pending_claim_when_user_has_no_label_store() public {
@@ -2117,6 +2121,75 @@ contract DotnsPopControllerTests is BaseDotns {
         (head, tail) = dotnsPopController.reservationMeta(labelhash);
         assertEq(head, 1);
         assertEq(tail, 2);
+    }
+
+    function test_advanceExpiredHead_ends_queue_when_a_grant_registered_the_name() public {
+        string memory stem = "longnamebob";
+        uint64 duration = dotnsPopController.reservationDuration();
+        _grantPersonhood(ed);
+        _grantPersonhood(tiago);
+
+        _reservePop(ed, DEVICE_LABEL_A, _validChatKey(0x01), stem);
+        vm.warp(block.timestamp + uint256(duration) / 2);
+        _reservePop(tiago, DEVICE_LABEL_B, _validChatKey(0x02), stem);
+
+        _grantName(stem, leonardo);
+        IDotnsRegistrarController.Registration memory registration =
+            IDotnsRegistrarController.Registration({
+                label: stem,
+                owner: leonardo,
+                secret: keccak256("granted"),
+                reserved: true,
+                maxPrice: type(uint256).max,
+                pricingVersion: popRules.pricingVersion()
+            });
+        _commitRegistrationAndWaitMinimumAge(registration);
+        vm.prank(leonardo);
+        dotnsRegistrarController.registerReserved(registration);
+
+        vm.warp(block.timestamp + uint256(duration) / 2 + 1);
+        _assertQueueEndsOnExpiry(stem);
+    }
+
+    function test_advanceExpiredHead_ends_queue_when_name_was_registered_after_its_slot_lapsed()
+        public
+    {
+        string memory stem = "longnamebob";
+        uint64 maxDuration = dotnsPopController.MAX_RESERVATION_DURATION();
+        _mockCallerIsRoot(true);
+        dotnsPopController.setReservationDuration(maxDuration);
+        _mockCallerIsRoot(false);
+        _grantPersonhood(ed);
+        _grantPersonhood(tiago);
+
+        uint256 headJoinedAt = vm.getBlockTimestamp();
+        _reservePop(ed, DEVICE_LABEL_A, _validChatKey(0x01), stem);
+        vm.warp(block.timestamp + 2 weeks);
+        _reservePop(tiago, DEVICE_LABEL_B, _validChatKey(0x02), stem);
+
+        vm.warp(headJoinedAt + popRules.MAX_RESERVATION_TIME());
+        (, uint64 slotExpiry) = popRules.getBaseNameReservation(stem);
+        assertLe(slotExpiry, block.timestamp);
+        _commitAndRegister(stem, leonardo, true);
+
+        _assertQueueEndsOnExpiry(stem);
+    }
+
+    /// @notice Expires the head of `stem`'s queue and asserts the queue ended.
+    function _assertQueueEndsOnExpiry(string memory stem) internal {
+        vm.recordLogs();
+        dotnsPopController.expireReservation(stem);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        _assertEventEmittedOnce(logs, keccak256("ReservationsEvicted(bytes32)"));
+        _assertEventNotEmitted(logs, keccak256("ReservationHeadAdvanced(bytes32,address)"));
+
+        (bool reserved,) = dotnsPopController.isReservedForClaim(stem);
+        assertFalse(reserved);
+        (address popHolder,) = popRules.getBaseNameReservation(stem);
+        assertEq(popHolder, address(0));
+        (uint64 head, uint64 tail) = dotnsPopController.reservationMeta(keccak256(bytes(stem)));
+        assertEq(head, tail);
     }
 
     function test_multiWaiter_standaloneGuard_rejects_non_head_user() public {

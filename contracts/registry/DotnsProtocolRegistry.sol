@@ -4,13 +4,13 @@ pragma solidity ^0.8.34;
 
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import {
-    OwnableUpgradeable
-} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {BootstrapOwnableUpgradeable} from "../utils/BootstrapOwnableUpgradeable.sol";
+import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 import {IDotnsProtocolRegistry} from "./IDotnsProtocolRegistry.sol";
 import {LabelUtils} from "../utils/LabelUtils.sol";
 import {StringUtils} from "../utils/StringUtils.sol";
+import {DotnsConstants} from "../utils/DotnsConstants.sol";
 
 /// @title dotNS Protocol Registry
 /// @author Parity
@@ -25,10 +25,11 @@ import {StringUtils} from "../utils/StringUtils.sol";
 contract DotnsProtocolRegistry is
     Initializable,
     UUPSUpgradeable,
-    OwnableUpgradeable,
+    BootstrapOwnableUpgradeable,
     IDotnsProtocolRegistry
 {
     using StringUtils for string;
+    using EnumerableSet for EnumerableSet.Bytes32Set;
 
     /// @notice Address stored for each well-known protocol key.
     mapping(bytes32 key => address addr) private _addresses;
@@ -50,13 +51,14 @@ contract DotnsProtocolRegistry is
     /// @notice Release tag the network was last declared to run, bare semver (e.g. `0.8.0`).
     string private _protocolVersion;
 
-    /// @dev Reserved storage space to allow for layout changes in future upgrades. The declaration
-    ///      fields above consume two of the reserved slots, so the gap holds 48 and the contract
-    ///      keeps the 54-slot footprint the deployed proxy already uses. Sized this way rather than
-    ///      left at 50 because the gap would otherwise start two slots later than on chain, which
-    ///      the storage-layout diff rejects and which would put any future appended field on a slot
-    ///      the live proxy does not expect.
-    uint256[48] private __gap;
+    /// @notice Every key that holds an address, so the keys can be listed on chain.
+    EnumerableSet.Bytes32Set private _keys;
+
+    /// @dev Reserved storage space to allow for layout changes in future upgrades. On Paseo the
+    ///      declaration fields above already consumed two of the reserved slots, and `_keys`
+    ///      consumes two more, so the gap holds 46 and the contract keeps the 54-slot footprint
+    ///      the deployed proxy already uses.
+    uint256[46] private __gap;
 
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
@@ -69,7 +71,7 @@ contract DotnsProtocolRegistry is
     ///      bare label without a dot (e.g. `dot`, `paseo`); it must be a single DNS label,
     ///      otherwise @custom:reverts InvalidTld. The TLD is fixed here because changing it after
     ///      names exist would reroot every node.
-    /// @param initialOwner Address that owns the contract once initialised.
+    /// @param initialOwner Bootstrap owner, which governs alongside Root until it is renounced.
     /// @param tldLabel Bare TLD label, without the leading dot.
     function initialize(address initialOwner, string calldata tldLabel) external initializer {
         __Ownable_init(initialOwner);
@@ -85,9 +87,10 @@ contract DotnsProtocolRegistry is
     }
 
     /// @inheritdoc IDotnsProtocolRegistry
-    function set(bytes32 key, address addr) external override onlyOwner {
+    function set(bytes32 key, address addr) external override onlyRootOrOwner {
         require(addr != address(0), ZeroAddress());
 
+        _keys.add(key);
         address previousAddress = _addresses[key];
         if (previousAddress == addr) return;
 
@@ -101,17 +104,31 @@ contract DotnsProtocolRegistry is
     }
 
     /// @inheritdoc IDotnsProtocolRegistry
-    function remove(bytes32 key) external override onlyOwner {
+    function remove(bytes32 key) external override onlyRootOrOwner {
         address previousAddress = _addresses[key];
         require(previousAddress != address(0), KeyNotRegistered());
 
         --_registeredRefcount[previousAddress];
         delete _addresses[key];
+        _keys.remove(key);
         // A codehash declared for a key nothing resolves any more describes nothing; leaving it
         // would make a later re-registration under this key start out with a stale claim.
         delete _expectedCodehash[key];
 
         emit AddressRemoved(key, previousAddress);
+    }
+
+    /// @inheritdoc IDotnsProtocolRegistry
+    function keys() external view override returns (bytes32[] memory registeredKeys) {
+        return _keys.values();
+    }
+
+    /// @inheritdoc IDotnsProtocolRegistry
+    function initializeKeys() external override reinitializer(2) onlyRootOrOwner {
+        bytes32[] memory known = DotnsConstants.registryKeys();
+        for (uint256 i = 0; i < known.length; ++i) {
+            if (_addresses[known[i]] != address(0)) _keys.add(known[i]);
+        }
     }
 
     /// @inheritdoc IDotnsProtocolRegistry
@@ -135,7 +152,7 @@ contract DotnsProtocolRegistry is
     }
 
     /// @inheritdoc IDotnsProtocolRegistry
-    function setProtocolVersion(string calldata semver) external override onlyOwner {
+    function setProtocolVersion(string calldata semver) external override onlyRootOrOwner {
         bytes calldata raw = bytes(semver);
         require(raw.length != 0 && raw[0] >= "0" && raw[0] <= "9", InvalidProtocolVersion());
         for (uint256 i = 1; i < raw.length; ++i) {
@@ -165,13 +182,50 @@ contract DotnsProtocolRegistry is
     }
 
     /// @inheritdoc IDotnsProtocolRegistry
-    function setExpectedCodehash(bytes32 key, bytes32 codehash) external override onlyOwner {
+    function setExpectedCodehash(bytes32 key, bytes32 codehash) external override onlyRootOrOwner {
         require(_addresses[key] != address(0), KeyNotRegistered());
 
         _expectedCodehash[key] = codehash;
         emit ExpectedCodehashSet(key, codehash);
     }
 
+    /// @notice Removes the bootstrap owner of the whole deployment, leaving Root as the only
+    ///         governance of every dotNS contract.
+    /// @dev Root or the owner, otherwise @custom:reverts OwnableUnauthorizedAccount. On a runtime
+    ///      where a Root call fails the gate behind a proxy, the renounce leaves no account able
+    ///      to pass any gate, Root included, so the owner renounces only after a Root call has
+    ///      passed the gate on this runtime. Clears the owner, then requires every contract under
+    ///      a known key (`DotnsConstants.registryKeys`) or a registered key that answers `owner()`
+    ///      to answer zero, otherwise @custom:reverts OwnerStillSet. A contract that reads its
+    ///      owner from this registry passes. A contract still running code with an owner of its
+    ///      own, such as a proxy not yet upgraded or a superseded cost model registry left under
+    ///      its key, fails the renounce. A contract with no `owner()` is skipped. Reads
+    ///      `msg.sender` only in the gate.
+    function renounceOwnership() public override onlyRootOrOwner {
+        _transferOwnership(address(0));
+        bytes32[] memory known = DotnsConstants.registryKeys();
+        for (uint256 i; i < known.length; ++i) {
+            _requireNoOwner(known[i]);
+        }
+        uint256 count = _keys.length();
+        for (uint256 i; i < count; ++i) {
+            _requireNoOwner(_keys.at(i));
+        }
+    }
+
+    /// @notice Reverts with OwnerStillSet when the contract under `key` answers a non-zero
+    ///         `owner()`.
+    /// @dev Skips an unset key and a contract whose `owner()` reverts or answers malformed data.
+    /// @param key Registry key to check.
+    function _requireNoOwner(bytes32 key) private view {
+        address target = _addresses[key];
+        if (target == address(0)) return;
+        (bool ok, bytes memory ret) = target.staticcall(abi.encodeWithSelector(this.owner.selector));
+        if (!ok || ret.length != 32) return;
+        address targetOwner = abi.decode(ret, (address));
+        require(targetOwner == address(0), OwnerStillSet(key, target, targetOwner));
+    }
+
     /// @inheritdoc UUPSUpgradeable
-    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+    function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner {}
 }

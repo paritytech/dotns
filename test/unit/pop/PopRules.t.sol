@@ -119,13 +119,6 @@ contract PopRulesTests is BaseDotns {
         assertEq(popRules.priceWithCheck("lights", ed).price, BASE_DEPOSIT);
     }
 
-    function test_transfer_reprices_at_own_length() public {
-        _grantPersonhood(leonardo);
-
-        assertEq(popRules.transferFloor("lights", leonardo, tiago), BASE_DEPOSIT);
-        assertEq(popRules.transferFloor("lights", leonardo, leonardo), 0);
-    }
-
     function test_price_with_check_revert_governance() public {
         vm.expectRevert(
             abi.encodeWithSelector(IPopRules.PopError.selector, "Reserved for Governance")
@@ -225,16 +218,16 @@ contract PopRulesTests is BaseDotns {
     }
 
     function test_setShortNamesEnabled_emits() public {
-        _mockOriginIsRoot(true);
+        _mockCallerIsRoot(true);
         vm.expectEmit(address(popRules));
         emit IPopRules.ShortNamesEnabledUpdated(false);
         popRules.setShortNamesEnabled(false);
     }
 
     function test_setShortNamesEnabled_requires_root() public {
-        // A non-Root origin: originIsRoot returns false, so the setter reverts NotRoot regardless
+        // A non-Root origin: callerIsRoot returns false, so the setter reverts NotRoot regardless
         // of the caller (owner included).
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
         vm.expectRevert(IPopRules.NotRoot.selector);
         vm.prank(ed);
         popRules.setShortNamesEnabled(false);
@@ -243,14 +236,14 @@ contract PopRulesTests is BaseDotns {
     function test_setShortNamesEnabled_owner_reverts() public {
         // The owner used to hold this switch. It is now Root-only, so the owner reverts NotRoot
         // too.
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
         vm.expectRevert(IPopRules.NotRoot.selector);
         vm.prank(owner);
         popRules.setShortNamesEnabled(false);
     }
 
     function test_setShortNamesEnabled_root_succeeds() public {
-        _mockOriginIsRoot(true);
+        _mockCallerIsRoot(true);
         popRules.setShortNamesEnabled(true);
         assertTrue(popRules.shortNamesEnabled());
     }
@@ -268,15 +261,6 @@ contract PopRulesTests is BaseDotns {
         assertEq(metadata.price, costModelRegistry.priceForBaseLength(bytes(label).length));
     }
 
-    function test_transferFloor_matches_model() public {
-        // A Personhood sender handing a NoStatus name to a NoStatus recipient pays the name's own
-        // price, which is the registered model's amount for its base length.
-        string memory label = "longnamehere";
-        _grantPersonhood(ed);
-        uint256 floor = popRules.transferFloor(label, ed, leonardo);
-        assertEq(floor, costModelRegistry.priceForBaseLength(bytes(label).length));
-    }
-
     function test_pricingVersion_matches_registry() public view {
         assertEq(popRules.pricingVersion(), costModelRegistry.currentVersion());
         assertEq(popRules.pricingVersion(), flatPricing.version());
@@ -291,7 +275,7 @@ contract PopRulesTests is BaseDotns {
         );
         address freshPopRules = Upgrades.deployUUPSProxy(
             "PopRules.sol:PopRules",
-            abi.encodeCall(PopRules.initialize, (owner, IDotnsProtocolRegistry(freshRegistry)))
+            abi.encodeCall(PopRules.initialize, (IDotnsProtocolRegistry(freshRegistry)))
         );
         vm.stopPrank();
 

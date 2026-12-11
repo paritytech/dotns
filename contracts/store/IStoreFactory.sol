@@ -65,7 +65,7 @@ interface IStoreFactory {
     function protocolRegistry() external view returns (address registry);
 
     /// @notice Deploys a `LabelStore` beacon-proxy bound to `user`.
-    /// @dev Callable by the factory owner or a component named in
+    /// @dev Callable by Root, the bootstrap owner or a component named in
     ///      @custom:function StoreAuth.isStoreWriter; any other caller
     ///      @custom:reverts NotAuthorised. `user` must be non-zero,
     ///      otherwise @custom:reverts InvalidUser. The user must not already have a
@@ -88,9 +88,9 @@ interface IStoreFactory {
 
     /// @notice Paginated enumeration over every `LabelStore` proxy ever deployed.
     /// @dev Insertion order of `deployLabelStoreFor` calls. `offset >= getLabelStoreCount()`
-    ///      returns an empty array; result length is `min(limit, count - offset)`.
+    ///      returns an empty array; result length is `min(limit, MAX_PAGE_SIZE, count - offset)`.
     /// @param offset Start index.
-    /// @param limit Maximum entries to return.
+    /// @param limit Maximum entries to return, at most `DotnsConstants.MAX_PAGE_SIZE`.
     /// @return stores Slice of label-store addresses.
     function getLabelStores(
         uint256 offset,
@@ -101,7 +101,7 @@ interface IStoreFactory {
         returns (address[] memory stores);
 
     /// @notice Upgrades the `LabelStore` implementation for every existing and future proxy.
-    /// @dev Callable by the factory owner only, otherwise
+    /// @dev Callable by Root or the bootstrap owner only, otherwise
     ///      @custom:reverts OwnableUnauthorizedAccount. `newImplementation` must be non-zero,
     ///      otherwise @custom:reverts InvalidImplementation. The candidate is sentinel-probed by
     ///      calling `ILabelStore.protocolRegistry` on it before the beacon is rotated; if the
@@ -133,9 +133,9 @@ interface IStoreFactory {
 
     /// @notice Paginated enumeration over every `UserStore` proxy ever claimed.
     /// @dev Insertion order of `claimUserStore` calls. `offset >= getUserStoreCount()`
-    ///      returns an empty array; result length is `min(limit, count - offset)`.
+    ///      returns an empty array; result length is `min(limit, MAX_PAGE_SIZE, count - offset)`.
     /// @param offset Start index.
-    /// @param limit Maximum entries to return.
+    /// @param limit Maximum entries to return, at most `DotnsConstants.MAX_PAGE_SIZE`.
     /// @return stores Slice of user-store addresses.
     function getUserStores(
         uint256 offset,
@@ -146,7 +146,7 @@ interface IStoreFactory {
         returns (address[] memory stores);
 
     /// @notice Upgrades the `UserStore` implementation for every existing and future proxy.
-    /// @dev Callable by the factory owner only, otherwise
+    /// @dev Callable by Root or the bootstrap owner only, otherwise
     ///      @custom:reverts OwnableUnauthorizedAccount. `newImplementation` must be non-zero,
     ///      otherwise @custom:reverts InvalidImplementation. The candidate is sentinel-probed by
     ///      calling `IUserStore.protocolRegistry` on it before the beacon is rotated; if the

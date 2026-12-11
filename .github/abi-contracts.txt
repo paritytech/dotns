@@ -43,9 +43,12 @@ IDotnsResolver
 IPopRules
 IDotnsProtocolRegistry
 IDotnsNameEscrow
+IDotnsNameEscrowGovernance
+IDotnsNameEscrowRevocation
 IDotnsPopController
-IDotnsPopControllerLegacy
+IDotnsPopGovernance
 IDotnsPopResolver
+IDotnsPopResolverClearing
 IDotnsPopLens
 IDotnsController
 IDotnsNameWhitelist

@@ -122,19 +122,8 @@ abstract contract BaseDotns is Test {
     bytes4 internal constant SELECTOR_ISSUE_PERSONHOOD_NAME =
         bytes4(keccak256("issuePersonhoodName((string,address,(uint8,string,bytes)))"));
 
-    /// @notice Selector of `reserveLiteName((string,address,bytes))`.
-    /// @dev A literal: the legacy selectors never change while the legacy interface exists, so a
-    ///      signature edit fails the pin in the legacy suite.
-    bytes4 internal constant SELECTOR_LEGACY_RESERVE_LITE_NAME = 0x220015c0;
-
-    /// @notice Selector of `reserveBaseName(((string,address,bytes),string))`.
-    bytes4 internal constant SELECTOR_LEGACY_RESERVE_BASE_NAME = 0xd89f1bce;
-
-    /// @notice Selector of `registerBaseName((string,address,(uint8,string,bytes)))`.
-    bytes4 internal constant SELECTOR_LEGACY_REGISTER_BASE_NAME = 0x7c4b376b;
-
     /// @notice Default reservation duration used by the PoP controller.
-    uint64 public constant DEFAULT_RESERVATION_DURATION = 7 days;
+    uint64 public constant DEFAULT_RESERVATION_DURATION = 30 days;
 
     /// @notice Deployed Store factory instance.
     StoreFactory public storeFactory;
@@ -250,35 +239,34 @@ abstract contract BaseDotns is Test {
 
         address storeFactoryAddress = Upgrades.deployUUPSProxy(
             "StoreFactory.sol:StoreFactory",
-            abi.encodeCall(StoreFactory.initialize, (owner, protocolRegistryAddress))
+            abi.encodeCall(StoreFactory.initialize, (protocolRegistryAddress))
         );
         storeFactory = StoreFactory(storeFactoryAddress);
         vm.label(storeFactoryAddress, "StoreFactory");
 
         address dotnsRegistrarAddress = Upgrades.deployUUPSProxy(
             "DotnsRegistrar.sol:DotnsRegistrar",
-            abi.encodeCall(DotnsRegistrar.initialize, (owner, "Dotns", "Dotns", registry))
+            abi.encodeCall(DotnsRegistrar.initialize, ("Dotns", "Dotns", registry))
         );
         dotnsRegistrar = DotnsRegistrar(dotnsRegistrarAddress);
         vm.label(dotnsRegistrarAddress, "DotnsRegistrar");
 
         address dotnsReverseResolverAddress = Upgrades.deployUUPSProxy(
             "DotnsReverseResolver.sol:DotnsReverseResolver",
-            abi.encodeCall(DotnsReverseResolver.initialize, (owner, registry))
+            abi.encodeCall(DotnsReverseResolver.initialize, (registry))
         );
         dotnsReverseResolver = DotnsReverseResolver(dotnsReverseResolverAddress);
         vm.label(dotnsReverseResolverAddress, "DotnsReverseResolver");
 
         address dotnsRegistryAddress = Upgrades.deployUUPSProxy(
-            "DotnsRegistry.sol:DotnsRegistry",
-            abi.encodeCall(DotnsRegistry.initialize, (owner, registry))
+            "DotnsRegistry.sol:DotnsRegistry", abi.encodeCall(DotnsRegistry.initialize, (registry))
         );
         dotnsRegistry = DotnsRegistry(dotnsRegistryAddress);
         vm.label(dotnsRegistryAddress, "DotnsRegistry");
 
         address dotnsContentResolverAddress = Upgrades.deployUUPSProxy(
             "DotnsContentResolver.sol:DotnsContentResolver",
-            abi.encodeCall(DotnsContentResolver.initialize, (owner, registry))
+            abi.encodeCall(DotnsContentResolver.initialize, (registry))
         );
         dotnsContentResolver = DotnsContentResolver(dotnsContentResolverAddress);
         vm.label(dotnsContentResolverAddress, "DotnsContentResolver");
@@ -287,12 +275,13 @@ abstract contract BaseDotns is Test {
         vm.label(address(flatPricing), "DotnsFlatPricing");
         scarcityPricing = new DotnsScarcityPricing(BASE_DEPOSIT, MIN_PRICE);
         vm.label(address(scarcityPricing), "DotnsScarcityPricing");
-        costModelRegistry = new DotnsCostModelRegistry(owner);
+        costModelRegistry =
+            new DotnsCostModelRegistry(IDotnsProtocolRegistry(address(protocolRegistry)));
         vm.label(address(costModelRegistry), "DotnsCostModelRegistry");
         costModelRegistry.register(IDotnsPricing(address(flatPricing)));
 
         address popRulesAddress = Upgrades.deployUUPSProxy(
-            "PopRules.sol:PopRules", abi.encodeCall(PopRules.initialize, (owner, registry))
+            "PopRules.sol:PopRules", abi.encodeCall(PopRules.initialize, (registry))
         );
         popRules = PopRules(popRulesAddress);
         vm.label(popRulesAddress, "PopRules");
@@ -302,17 +291,14 @@ abstract contract BaseDotns is Test {
         _setShortNames(true);
 
         address dotnsResolverAddress = Upgrades.deployUUPSProxy(
-            "DotnsResolver.sol:DotnsResolver",
-            abi.encodeCall(DotnsResolver.initialize, (owner, registry))
+            "DotnsResolver.sol:DotnsResolver", abi.encodeCall(DotnsResolver.initialize, (registry))
         );
         dotnsResolver = DotnsResolver(dotnsResolverAddress);
         vm.label(dotnsResolverAddress, "DotnsResolver");
 
         address dotnsRegistrarControllerAddress = Upgrades.deployUUPSProxy(
             "DotnsRegistrarController.sol:DotnsRegistrarController",
-            abi.encodeCall(
-                DotnsRegistrarController.initialize, (owner, registry, 6 seconds, 1 days)
-            )
+            abi.encodeCall(DotnsRegistrarController.initialize, (registry, 6 seconds, 1 days))
         );
         dotnsRegistrarController = DotnsRegistrarController(dotnsRegistrarControllerAddress);
         vm.label(dotnsRegistrarControllerAddress, "DotnsRegistrarController");
@@ -321,16 +307,14 @@ abstract contract BaseDotns is Test {
 
         address dotnsPopResolverAddress = Upgrades.deployUUPSProxy(
             "DotnsPopResolver.sol:DotnsPopResolver",
-            abi.encodeCall(DotnsPopResolver.initialize, (owner, registry))
+            abi.encodeCall(DotnsPopResolver.initialize, (registry))
         );
         dotnsPopResolver = DotnsPopResolver(dotnsPopResolverAddress);
         vm.label(dotnsPopResolverAddress, "DotnsPopResolver");
 
         address dotnsPopControllerAddress = Upgrades.deployUUPSProxy(
             "DotnsPopController.sol:DotnsPopController",
-            abi.encodeCall(
-                DotnsPopController.initialize, (owner, registry, DEFAULT_RESERVATION_DURATION)
-            )
+            abi.encodeCall(DotnsPopController.initialize, (registry, DEFAULT_RESERVATION_DURATION))
         );
         dotnsPopController = DotnsPopController(dotnsPopControllerAddress);
         vm.label(dotnsPopControllerAddress, "DotnsPopController");
@@ -342,7 +326,6 @@ abstract contract BaseDotns is Test {
             abi.encodeCall(
                 DotnsNameEscrow.initialize,
                 (
-                    owner,
                     IDotnsProtocolRegistry(protocolRegistryAddress),
                     ESCROW_COOLDOWN,
                     ESCROW_REDEEM_WINDOW
@@ -386,27 +369,27 @@ abstract contract BaseDotns is Test {
         // reads it (`DotnsNameWhitelist.onlyGovernance`, `DotnsRegistrarController`'s reserved
         // path), and there is no code at the precompile address under forge, so an unmocked read
         // decodes empty returndata and reverts. Tests exercising the Root branch override with
-        // `_mockOriginIsRoot(true)`.
-        _mockOriginIsRoot(false);
+        // `_mockCallerIsRoot(true)`.
+        _mockCallerIsRoot(false);
     }
 
-    /// @notice Mocks revive's System precompile originIsRoot result.
-    /// @param returnValue Value to return from `originIsRoot`.
-    function _mockOriginIsRoot(bool returnValue) internal {
+    /// @notice Mocks revive's System precompile callerIsRoot result.
+    /// @param returnValue Value to return from `callerIsRoot`.
+    function _mockCallerIsRoot(bool returnValue) internal {
         vm.mockCall(
             DotnsConstants.REVIVE_SYSTEM,
-            abi.encodeWithSelector(ISystem.originIsRoot.selector),
+            abi.encodeWithSelector(ISystem.callerIsRoot.selector),
             abi.encode(returnValue)
         );
     }
 
     /// @notice Toggles the short-name market as a substrate Root origin.
-    /// @dev `setShortNamesEnabled` is Root-gated, so mock the System precompile's `originIsRoot`
+    /// @dev `setShortNamesEnabled` is Root-gated, so mock the System precompile's `callerIsRoot`
     ///      true for the call, then restore false so the default test origin stays non-Root.
     function _setShortNames(bool enabled) internal {
-        _mockOriginIsRoot(true);
+        _mockCallerIsRoot(true);
         popRules.setShortNamesEnabled(enabled);
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
     }
 
     /// @notice Computes the namehash of `parent` and `labelhash`.
@@ -515,7 +498,7 @@ abstract contract BaseDotns is Test {
         dotnsNameWhitelist = DotnsNameWhitelist(
             Upgrades.deployUUPSProxy(
                 "DotnsNameWhitelist.sol:DotnsNameWhitelist",
-                abi.encodeCall(DotnsNameWhitelist.initialize, (owner, protocolRegistry))
+                abi.encodeCall(DotnsNameWhitelist.initialize, (protocolRegistry))
             )
         );
         vm.label(address(dotnsNameWhitelist), "DotnsNameWhitelist");
@@ -523,15 +506,15 @@ abstract contract BaseDotns is Test {
     }
 
     /// @notice Grants `label` to `user` on the name whitelist under a mocked Root origin.
-    /// @dev The whitelist's admin surface is Root-only, so this mocks `originIsRoot` for the call
+    /// @dev The whitelist's admin surface is Root-only, so this mocks `callerIsRoot` for the call
     ///      and restores the default afterwards. The reserved registration path requires a grant
     ///      naming the intended owner, so this is the setup step every `registerReserved` test
-    ///      needs. Restoring matters: `registerReserved` reads `originIsRoot` too, and a sticky
+    ///      needs. Restoring matters: `registerReserved` reads `callerIsRoot` too, and a sticky
     ///      `true` would put the registration itself on the Root branch.
     function _grantName(string memory label, address user) internal {
-        _mockOriginIsRoot(true);
+        _mockCallerIsRoot(true);
         dotnsNameWhitelist.grantName(label, user);
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
     }
 
     /// @notice Drives a PoP reservation under a Root origin and settles the resulting
@@ -572,7 +555,8 @@ abstract contract BaseDotns is Test {
         _dispatchFromRoot(abi.encodeWithSelector(SELECTOR_ISSUE_DEVICE_NAME, params));
     }
 
-    /// @notice Dispatches the typed `reserveBaseName` call under a mocked Root origin.
+    /// @notice Dispatches the typed `issueDeviceNameWithReservation` call under a mocked Root
+    /// origin.
     function _rootIssueDeviceNameWithReservation(
         IDotnsPopController.DeviceNameIssuanceWithReservation memory params
     )
@@ -599,41 +583,18 @@ abstract contract BaseDotns is Test {
         _dispatchFromRoot(abi.encodeWithSelector(SELECTOR_ISSUE_PERSONHOOD_NAME, params));
     }
 
-    /// @notice Dispatches the legacy `reserveLiteName` call under a mocked Root origin.
-    function _rootLegacyReserveLiteName(IDotnsPopController.DeviceNameIssuance memory params)
-        internal
-    {
-        _dispatchFromRoot(abi.encodeWithSelector(SELECTOR_LEGACY_RESERVE_LITE_NAME, params));
-    }
-
-    /// @notice Dispatches the legacy `reserveBaseName` call under a mocked Root origin.
-    function _rootLegacyReserveBaseName(
-        IDotnsPopController.DeviceNameIssuanceWithReservation memory params
-    )
-        internal
-    {
-        _dispatchFromRoot(abi.encodeWithSelector(SELECTOR_LEGACY_RESERVE_BASE_NAME, params));
-    }
-
-    /// @notice Dispatches the legacy `registerBaseName` call under a mocked Root origin.
-    function _rootLegacyRegisterBaseName(IDotnsPopController.PersonhoodNameIssuance memory params)
-        internal
-    {
-        _dispatchFromRoot(abi.encodeWithSelector(SELECTOR_LEGACY_REGISTER_BASE_NAME, params));
-    }
-
     /// @notice Calls `payload` on the PoP controller under a mocked Root origin.
     /// @dev Reverts with the inner error data when the call fails, so
     ///      `vm.expectRevert` assertions remain meaningful at the test level.
     function _dispatchFromRoot(bytes memory payload) internal returns (bytes memory ret) {
-        _mockOriginIsRoot(true);
+        _mockCallerIsRoot(true);
 
         (bool ok, bytes memory data) = address(dotnsPopController).call(payload);
         // Restore the default before unwinding, on both the success and revert paths.
-        // `DotnsRegistrarController.registerReserved` reads `originIsRoot` too, so a sticky
+        // `DotnsRegistrarController.registerReserved` reads `callerIsRoot` too, so a sticky
         // `true` here would silently put a later reserved registration on the Root branch,
         // skipping the grant check and the consume.
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
         if (!ok) {
             assembly {
                 revert(add(data, 32), mload(data))

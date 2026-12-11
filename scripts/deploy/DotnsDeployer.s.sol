@@ -37,13 +37,14 @@ import {DotnsConstants} from "../../contracts/utils/DotnsConstants.sol";
 /// @custom:security-contact admin@parity.io
 contract DotnsDeployer is BaseDeployer {
     /// @notice Default reservation duration for the freshly-deployed PoP controller.
-    /// @dev Mirrors `pallet_resources::UsernameReservationDuration`; the protocol owner
-    ///      rotates this post-deploy via `DotnsPopController.setReservationDuration`.
-    uint64 public constant DEFAULT_RESERVATION_DURATION = 7 days;
+    /// @dev Gives a device-name holder a month to reach personhood and claim the personhood
+    ///      name they reserved. Root or the maintainer account changes this post-deploy via
+    ///      `DotnsPopController.setReservationDuration`.
+    uint64 public constant DEFAULT_RESERVATION_DURATION = 30 days;
 
     /// @notice Default refund cooldown for the freshly-deployed name escrow.
     /// @dev Sized to the release-and-withdraw safety window, well below the escrow's
-    ///      @custom:constant MAX_COOLDOWN ceiling. The protocol owner rotates this
+    ///      @custom:constant MAX_COOLDOWN ceiling. Root or the maintainer account changes this
     ///      post-deploy via @custom:function DotnsNameEscrow.updateCooldown.
     uint256 public constant ESCROW_COOLDOWN = 15 minutes;
 
@@ -51,8 +52,8 @@ contract DotnsDeployer is BaseDeployer {
     /// @dev The period after a release in which only the previous holder may act: they alone may
     ///      `redeem` the name back, and `available` reports false so nobody wastes a commitment on
     ///      it. Once it elapses, reclaim is permissionless. Well below the escrow's
-    ///      @custom:constant MAX_REDEEM_WINDOW ceiling. The protocol owner rotates this post-deploy
-    ///      via @custom:function DotnsNameEscrow.updateRedeemWindow.
+    ///      @custom:constant MAX_REDEEM_WINDOW ceiling. Root or the maintainer account changes this
+    ///      post-deploy via @custom:function DotnsNameEscrow.updateRedeemWindow.
     uint256 public constant ESCROW_REDEEM_WINDOW = 1 days;
 
     StoreFactory public storeFactory;
@@ -127,7 +128,8 @@ contract DotnsDeployer is BaseDeployer {
         deployment.registry = _deployRegistry(OWNER, deployment.protocolRegistry);
         deployment.contentResolver = _deployContentResolver(OWNER, deployment.protocolRegistry);
         deployment.resolver = _deployResolver(OWNER, deployment.protocolRegistry);
-        (deployment.costModel, deployment.costModelRegistry) = _deployCostModelStack(OWNER);
+        (deployment.costModel, deployment.costModelRegistry) =
+            _deployCostModelStack(OWNER, deployment.protocolRegistry);
         deployment.popRules = _deployPopRules(OWNER, deployment.protocolRegistry);
         deployment.nameEscrow = _deployNameEscrow(OWNER, deployment.protocolRegistry);
         deployment.registrarController =
@@ -152,6 +154,8 @@ contract DotnsDeployer is BaseDeployer {
             abi.encodeCall(DotnsProtocolRegistry.initialize, (owner, tldLabel())),
             "DotnsProtocolRegistry"
         );
+        // An adopted registry keeps someone else's initialiser arguments; see DeployCore.
+        _requireRegistryConfig(proxy, owner);
         protocolRegistry = DotnsProtocolRegistry(proxy);
     }
 
@@ -166,7 +170,7 @@ contract DotnsDeployer is BaseDeployer {
             _broadcastDeployUups(
                 owner,
                 "StoreFactory.sol:StoreFactory",
-                abi.encodeCall(StoreFactory.initialize, (owner, protocolRegistryProxy)),
+                abi.encodeCall(StoreFactory.initialize, (protocolRegistryProxy)),
                 "StoreFactory"
             )
         );
@@ -190,7 +194,7 @@ contract DotnsDeployer is BaseDeployer {
             "DotnsRegistrar.sol:DotnsRegistrar",
             abi.encodeCall(
                 DotnsRegistrar.initialize,
-                (owner, "Dotns", "Dotns", IDotnsProtocolRegistry(protocolRegistryProxy))
+                ("Dotns", "Dotns", IDotnsProtocolRegistry(protocolRegistryProxy))
             ),
             "DotnsRegistrar"
         );
@@ -208,8 +212,7 @@ contract DotnsDeployer is BaseDeployer {
             owner,
             "DotnsReverseResolver.sol:DotnsReverseResolver",
             abi.encodeCall(
-                DotnsReverseResolver.initialize,
-                (owner, IDotnsProtocolRegistry(protocolRegistryProxy))
+                DotnsReverseResolver.initialize, (IDotnsProtocolRegistry(protocolRegistryProxy))
             ),
             "DotnsReverseResolver"
         );
@@ -227,7 +230,7 @@ contract DotnsDeployer is BaseDeployer {
             owner,
             "DotnsRegistry.sol:DotnsRegistry",
             abi.encodeCall(
-                DotnsRegistry.initialize, (owner, IDotnsProtocolRegistry(protocolRegistryProxy))
+                DotnsRegistry.initialize, (IDotnsProtocolRegistry(protocolRegistryProxy))
             ),
             "DotnsRegistry"
         );
@@ -245,8 +248,7 @@ contract DotnsDeployer is BaseDeployer {
             owner,
             "DotnsContentResolver.sol:DotnsContentResolver",
             abi.encodeCall(
-                DotnsContentResolver.initialize,
-                (owner, IDotnsProtocolRegistry(protocolRegistryProxy))
+                DotnsContentResolver.initialize, (IDotnsProtocolRegistry(protocolRegistryProxy))
             ),
             "DotnsContentResolver"
         );
@@ -264,14 +266,17 @@ contract DotnsDeployer is BaseDeployer {
             owner,
             "DotnsResolver.sol:DotnsResolver",
             abi.encodeCall(
-                DotnsResolver.initialize, (owner, IDotnsProtocolRegistry(protocolRegistryProxy))
+                DotnsResolver.initialize, (IDotnsProtocolRegistry(protocolRegistryProxy))
             ),
             "DotnsResolver"
         );
         dotnsResolver = DotnsResolver(proxy);
     }
 
-    function _deployCostModelStack(address owner)
+    function _deployCostModelStack(
+        address owner,
+        address protocolRegistry_
+    )
         internal
         returns (address model, address registry)
     {
@@ -284,7 +289,7 @@ contract DotnsDeployer is BaseDeployer {
         registry = _broadcastDeployCreate3(
             owner,
             "DotnsCostModelRegistry.sol:DotnsCostModelRegistry",
-            abi.encode(owner),
+            abi.encode(protocolRegistry_),
             "DotnsCostModelRegistry"
         );
 
@@ -309,9 +314,7 @@ contract DotnsDeployer is BaseDeployer {
         proxy = _broadcastDeployUups(
             owner,
             "PopRules.sol:PopRules",
-            abi.encodeCall(
-                PopRules.initialize, (owner, IDotnsProtocolRegistry(protocolRegistryProxy))
-            ),
+            abi.encodeCall(PopRules.initialize, (IDotnsProtocolRegistry(protocolRegistryProxy))),
             "PopRules"
         );
         popRules = PopRules(proxy);
@@ -329,7 +332,7 @@ contract DotnsDeployer is BaseDeployer {
             "DotnsRegistrarController.sol:DotnsRegistrarController",
             abi.encodeCall(
                 DotnsRegistrarController.initialize,
-                (owner, IDotnsProtocolRegistry(protocolRegistryProxy), 6 seconds, 1 days)
+                (IDotnsProtocolRegistry(protocolRegistryProxy), 6 seconds, 1 days)
             ),
             "DotnsRegistrarController"
         );
@@ -349,7 +352,6 @@ contract DotnsDeployer is BaseDeployer {
             abi.encodeCall(
                 DotnsNameEscrow.initialize,
                 (
-                    owner,
                     IDotnsProtocolRegistry(protocolRegistryProxy),
                     ESCROW_COOLDOWN,
                     ESCROW_REDEEM_WINDOW
@@ -371,7 +373,7 @@ contract DotnsDeployer is BaseDeployer {
             owner,
             "DotnsPopResolver.sol:DotnsPopResolver",
             abi.encodeCall(
-                DotnsPopResolver.initialize, (owner, IDotnsProtocolRegistry(protocolRegistryProxy))
+                DotnsPopResolver.initialize, (IDotnsProtocolRegistry(protocolRegistryProxy))
             ),
             "DotnsPopResolver"
         );
@@ -390,7 +392,7 @@ contract DotnsDeployer is BaseDeployer {
             "DotnsPopController.sol:DotnsPopController",
             abi.encodeCall(
                 DotnsPopController.initialize,
-                (owner, IDotnsProtocolRegistry(protocolRegistryProxy), DEFAULT_RESERVATION_DURATION)
+                (IDotnsProtocolRegistry(protocolRegistryProxy), DEFAULT_RESERVATION_DURATION)
             ),
             "DotnsPopController"
         );
@@ -423,8 +425,7 @@ contract DotnsDeployer is BaseDeployer {
             owner,
             "DotnsNameWhitelist.sol:DotnsNameWhitelist",
             abi.encodeCall(
-                DotnsNameWhitelist.initialize,
-                (owner, IDotnsProtocolRegistry(protocolRegistryProxy))
+                DotnsNameWhitelist.initialize, (IDotnsProtocolRegistry(protocolRegistryProxy))
             ),
             "DotnsNameWhitelist"
         );
@@ -461,7 +462,7 @@ contract DotnsDeployer is BaseDeployer {
     }
 
     function _verifyDeployment(Deployment memory deployment, address expectedOwner) internal view {
-        _verifyOwnership(deployment, expectedOwner);
+        _verifyOwnership(expectedOwner);
         _verifyRegistryKeys(deployment, expectedOwner);
         _verifyRegistryPointers(deployment);
         _verifyControllerAuthorisation(deployment);
@@ -477,47 +478,11 @@ contract DotnsDeployer is BaseDeployer {
         console.log("=== Deployment verification complete ===");
     }
 
-    function _verifyOwnership(Deployment memory deployment, address expectedOwner) internal view {
-        _assertOwner(
-            DotnsRegistrar(deployment.registrar).owner(), expectedOwner, "Registrar: wrong owner"
-        );
-        _assertOwner(
-            DotnsRegistrarController(deployment.registrarController).owner(),
-            expectedOwner,
-            "Controller: wrong owner"
-        );
-        _assertOwner(
-            DotnsRegistry(deployment.registry).owner(), expectedOwner, "Registry: wrong owner"
-        );
-        _assertOwner(
-            DotnsReverseResolver(deployment.reverseResolver).owner(),
-            expectedOwner,
-            "ReverseResolver: wrong owner"
-        );
-        _assertOwner(
-            DotnsResolver(deployment.resolver).owner(), expectedOwner, "Resolver: wrong owner"
-        );
-        _assertOwner(
-            DotnsContentResolver(deployment.contentResolver).owner(),
-            expectedOwner,
-            "ContentResolver: wrong owner"
-        );
-        _assertOwner(PopRules(deployment.popRules).owner(), expectedOwner, "PopRules: wrong owner");
-        _assertOwner(
-            DotnsNameEscrow(payable(deployment.nameEscrow)).owner(),
-            expectedOwner,
-            "NameEscrow: wrong owner"
-        );
-        _assertOwner(
-            DotnsPopController(deployment.popController).owner(),
-            expectedOwner,
-            "PopController: wrong owner"
-        );
-        _assertOwner(
-            DotnsPopResolver(deployment.popResolver).owner(),
-            expectedOwner,
-            "PopResolver: wrong owner"
-        );
+    function _verifyOwnership(address expectedOwner) internal view {
+        // Every other contract reads its bootstrap owner from the protocol registry it was
+        // initialised with, so its `owner()` proves nothing on its own: a proxy bound to a foreign
+        // registry reports whatever that registry answers. The registry's owner here, and each
+        // pointer in `_verifyRegistryPointers`, bind the deployment to `expectedOwner`.
         _assertOwner(protocolRegistry.owner(), expectedOwner, "ProtocolRegistry: wrong owner");
     }
 
@@ -612,6 +577,11 @@ contract DotnsDeployer is BaseDeployer {
             address(DotnsNameWhitelist(deployment.nameWhitelist).protocolRegistry()),
             expected,
             "NameWhitelist: not wired"
+        );
+        _assertPointer(
+            address(DotnsCostModelRegistry(deployment.costModelRegistry).protocolRegistry()),
+            expected,
+            "CostModelRegistry: not wired"
         );
         // StoreFactory's pointer is asserted in `_verifyStoreImplementations`, with the rest of
         // what has to be read out of its proxy storage.

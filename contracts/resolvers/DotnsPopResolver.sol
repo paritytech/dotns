@@ -4,14 +4,13 @@ pragma solidity ^0.8.34;
 
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import {
-    OwnableUpgradeable
-} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {ProtocolOwnedUpgradeable} from "../utils/ProtocolOwnedUpgradeable.sol";
 import {
     ERC165Upgradeable
 } from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
 
 import {IDotnsPopResolver} from "./IDotnsPopResolver.sol";
+import {IDotnsPopResolverClearing} from "./IDotnsPopResolverClearing.sol";
 import {IDotnsProtocolRegistry} from "../registry/IDotnsProtocolRegistry.sol";
 import {DotnsConstants} from "../utils/DotnsConstants.sol";
 
@@ -25,9 +24,10 @@ import {DotnsConstants} from "../utils/DotnsConstants.sol";
 contract DotnsPopResolver is
     Initializable,
     UUPSUpgradeable,
-    OwnableUpgradeable,
+    ProtocolOwnedUpgradeable,
     ERC165Upgradeable,
-    IDotnsPopResolver
+    IDotnsPopResolver,
+    IDotnsPopResolverClearing
 {
     /// @notice Protocol-level address registry used to resolve the authorised writer.
     IDotnsProtocolRegistry public protocolRegistry;
@@ -70,17 +70,10 @@ contract DotnsPopResolver is
     ///      setup needs because the authorised writer is resolved dynamically through
     ///      `POP_CONTROLLER`. Emits @custom:emits OwnershipTransferred when `msg.sender` is
     ///      recorded as the initial owner and @custom:emits Initialized once setup completes.
-    /// @param initialOwner Address that owns the contract once initialised.
     /// @param registry Protocol-level address registry used for writer resolution.
-    function initialize(
-        address initialOwner,
-        IDotnsProtocolRegistry registry
-    )
-        external
-        initializer
-    {
-        __Ownable_init(initialOwner);
+    function initialize(IDotnsProtocolRegistry registry) external initializer {
         __ERC165_init();
+        _requireProtocolRegistry(address(registry));
         protocolRegistry = registry;
     }
 
@@ -120,6 +113,46 @@ contract DotnsPopResolver is
         emit DeviceLinkUpdated(personhoodNode, deviceLabelhash);
     }
 
+    /// @inheritdoc IDotnsPopResolverClearing
+    function clearRecords(
+        bytes32 node,
+        bytes32 deviceLabelhash
+    )
+        external
+        override
+        onlyPopController
+    {
+        if (_chatKeys[node].length != 0) {
+            delete _chatKeys[node];
+            emit ChatKeyUpdated(node, "");
+        }
+
+        // As a personhood name: its link to a device name, kept in both directions.
+        _unlink(node, _deviceLinks[node]);
+
+        // As a device name: the link from the personhood name that names it.
+        if (deviceLabelhash != bytes32(0)) {
+            _unlink(_personhoodNodes[deviceLabelhash], deviceLabelhash);
+        }
+    }
+
+    /// @notice Removes the link between `personhoodNode` and `deviceLabelhash` in both
+    ///         directions, when both are set and each names the other.
+    /// @dev @custom:function setDeviceLink keeps the two directions as a pair, so a direction that
+    ///      names something else belongs to another link and is left alone.
+    /// @param personhoodNode Node of the personhood name.
+    /// @param deviceLabelhash Labelhash of the device name.
+    function _unlink(bytes32 personhoodNode, bytes32 deviceLabelhash) private {
+        if (personhoodNode == bytes32(0) || deviceLabelhash == bytes32(0)) return;
+        if (_deviceLinks[personhoodNode] == deviceLabelhash) {
+            delete _deviceLinks[personhoodNode];
+            emit DeviceLinkUpdated(personhoodNode, bytes32(0));
+        }
+        if (_personhoodNodes[deviceLabelhash] == personhoodNode) {
+            delete _personhoodNodes[deviceLabelhash];
+        }
+    }
+
     /// @inheritdoc IDotnsPopResolver
     function chatKey(bytes32 node) external view override returns (bytes memory) {
         return _chatKeys[node];
@@ -148,9 +181,9 @@ contract DotnsPopResolver is
 
     /// @inheritdoc ERC165Upgradeable
     function supportsInterface(bytes4 interfaceId) public view override returns (bool) {
-        return
-            interfaceId == type(IDotnsPopResolver).interfaceId
-                || super.supportsInterface(interfaceId);
+        return interfaceId == type(IDotnsPopResolver).interfaceId
+            || interfaceId == type(IDotnsPopResolverClearing).interfaceId
+            || super.supportsInterface(interfaceId);
     }
 
     /// @notice Internal check enforcing PoP-controller-only access.
@@ -159,6 +192,11 @@ contract DotnsPopResolver is
         require(msg.sender == popController, NotPopController(msg.sender));
     }
 
+    /// @inheritdoc ProtocolOwnedUpgradeable
+    function _protocolRegistryAddress() internal view override returns (address registry) {
+        return address(protocolRegistry);
+    }
+
     /// @inheritdoc UUPSUpgradeable
-    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+    function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner {}
 }

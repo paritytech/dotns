@@ -11,9 +11,8 @@ contract DotnsNameEscrowFuzzTest is BaseDotns {
     function testFuzz_deposit_amount(uint256 seed) public {
         address registrant = ed;
 
-        // PopRules classifies names as NoStatus only when base >= 9 chars AND
-        // the name ends with exactly 2 digits. All prefixes here are 9+ chars
-        // so the seed-selected base always qualifies.
+        // PopRules classifies any name of 9 or more characters as NoStatus, and every prefix
+        // here is at least 9 characters long.
         string[5] memory prefixes =
             ["escrowfza", "escrowfzab", "escrowfzabc", "escrowfzabcd", "escrowfzabcde"];
         string memory prefix = prefixes[seed % prefixes.length];

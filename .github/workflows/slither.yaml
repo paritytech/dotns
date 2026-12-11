@@ -17,10 +17,10 @@ on:
   pull_request_target:
     types: [closed]
 
+# Read-only by default: the analysis job installs and runs third-party tools on pull-request code.
+# Only the jobs that publish the report or remove it are granted write access.
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 concurrency:
   group: slither-${{ github.event.pull_request.number || github.ref }}
@@ -29,26 +29,28 @@ concurrency:
 jobs:
   analyze:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     if: github.event.action != 'closed'
+    outputs:
+      result: ${{ steps.run.outputs.result }}
+      has_details: ${{ steps.run.outputs.has_details }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
 
       - uses: ./.github/actions/setup-foundry
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-
-      - name: Apply OZ payable patches
-        run: bash scripts/shell/apply-oz-patches.sh
 
       - env:
           FOUNDRY_DISABLE_NIGHTLY_WARNING: "1"
         run: forge install && forge build --build-info
 
-      - run: pip3 install slither-analyzer
+      # Pinned so the analyzer, and the findings it reports, change only on purpose.
+      - run: pip3 install slither-analyzer==0.11.6
 
       - name: Run Slither
         continue-on-error: true
@@ -64,7 +66,35 @@ jobs:
           else
             echo "result=Failed - No report generated" >> "$GITHUB_OUTPUT"
             echo "has_details=false" >> "$GITHUB_OUTPUT"
+            exit 1
           fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: slither-report
+          path: |
+            slither.json
+            slither-details.md
+            slither-report.html
+          retention-days: 30
+
+  report:
+    needs: analyze
+    if: always() && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: slither-report
 
       - name: Set deploy path
         id: path
@@ -76,7 +106,7 @@ jobs:
           echo "url=https://${OWNER}.github.io/${REPO_NAME}/slither/pr-${PR_NUM}/slither-report.html" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to GitHub Pages
-        if: steps.run.outputs.has_details == 'true'
+        if: needs.analyze.outputs.has_details == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -84,23 +114,13 @@ jobs:
           cp slither-report.html /tmp/deploy/
           bash scripts/shell/deploy-to-gh-pages.sh /tmp/deploy ${{ steps.path.outputs.target }}
 
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: slither-report
-          path: |
-            slither.json
-            slither-details.md
-            slither-report.html
-          retention-days: 30
-
       - name: Update PR comment
         if: always()
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           SECTION: Slither Analysis
-          RESULT: ${{ steps.run.outputs.result }}
-          HAS_DETAILS: ${{ steps.run.outputs.has_details }}
+          RESULT: ${{ needs.analyze.outputs.result }}
+          HAS_DETAILS: ${{ needs.analyze.outputs.has_details }}
           RUN_ID: ${{ github.run_id }}
           REPO: ${{ github.repository }}
           REPORT_URL: ${{ steps.path.outputs.url }}
@@ -142,12 +162,12 @@ jobs:
               existingDetails[section] = `<details>\n<summary><strong>${section}</strong></summary>\n\n${details}\n\n[View full report](${reportUrl}) | [View logs](https://github.com/${repoFull}/actions/runs/${runId})\n\n</details>`;
             } else { delete existingDetails[section]; }
 
-            const order = ['4naly3er Analysis', 'Slither Analysis', 'Contract Tests (Unit + Fuzz)', 'Contract Tests (Invariant)', 'Gas Report', 'Coverage', 'Documentation', 'Format & Lint', 'File Validation', 'Deploy Contracts', 'PR Title', 'Labels'];
+            const order = ['Slither Analysis', 'Contract Tests (Unit + Fuzz)', 'Contract Tests (Invariant)', 'Gas Report', 'Coverage', 'Documentation', 'Format & Lint', 'File Validation', 'Deploy Contracts', 'PR Title', 'Labels'];
             const sortedKeys = Object.keys(rows).sort((a, b) => (order.indexOf(a) === -1 ? 999 : order.indexOf(a)) - (order.indexOf(b) === -1 ? 999 : order.indexOf(b)));
             let table = `| Check | Result |\n|:------|:-------|\n`;
             for (const key of sortedKeys) table += `| ${key} | ${rows[key]} |\n`;
 
-            const detailsOrder = ['4naly3er Analysis', 'Slither Analysis', 'Contract Tests (Unit + Fuzz)', 'Contract Tests (Invariant)', 'Gas Report', 'Coverage'];
+            const detailsOrder = ['Slither Analysis', 'Contract Tests (Unit + Fuzz)', 'Contract Tests (Invariant)', 'Gas Report', 'Coverage'];
             const sortedDetails = Object.keys(existingDetails).sort((a, b) => (detailsOrder.indexOf(a) === -1 ? 999 : detailsOrder.indexOf(a)) - (detailsOrder.indexOf(b) === -1 ? 999 : detailsOrder.indexOf(b)));
             let body = `${marker}\n## CI Summary\n\n${table}`;
             if (sortedDetails.length > 0) body += `\n${detailsMarker}\n\n---\n\n${sortedDetails.map(k => existingDetails[k]).join('\n\n')}`;
@@ -164,9 +184,12 @@ jobs:
 
   cleanup:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     if: github.event.action == 'closed'
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: gh-pages
           fetch-depth: 0

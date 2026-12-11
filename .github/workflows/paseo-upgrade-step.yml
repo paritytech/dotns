@@ -57,39 +57,27 @@ jobs:
           # Each step names the contracts it upgrades, whose snapshots are checked against the
           # chain right before it broadcasts. Steps that upgrade no proxy name none. Each campaign
           # adds its own steps here, next to its runbook.
-          # A rollback label runs `RollbackProxy` on the proxy it names, and checks no snapshot:
-          # the proxy has moved past its snapshot by then.
-          ROLLBACK_PROXY=""
           case "$SCRIPT" in
-            UpgradePopRules) SUBJECTS="PopRules" ;;
-            UpgradePopController) SUBJECTS="DotnsPopController" ;;
-            UpgradeRegistrarController) SUBJECTS="DotnsRegistrarController" ;;
-            SetReservationDuration|PrepareDeviceContainers|DeclareRelease) SUBJECTS="" ;;
-            RollbackPopRules|RollbackDotnsPopController|RollbackDotnsRegistrarController)
-              ROLLBACK_PROXY="${SCRIPT#Rollback}"
-              SCRIPT="RollbackProxy"
-              SUBJECTS=""
-              ;;
+            DeclareRelease) SUBJECTS="" ;;
             *)
-              echo "::error::'$SCRIPT' is not a runbook step; see docs/PASEO-V110-RUNBOOK.md"
+              echo "::error::'$SCRIPT' is not a runbook step of this campaign"
               exit 1
               ;;
           esac
           echo "script=$SCRIPT" >> "$GITHUB_OUTPUT"
           echo "subjects=$SUBJECTS" >> "$GITHUB_OUTPUT"
-          echo "rollback_proxy=$ROLLBACK_PROXY" >> "$GITHUB_OUTPUT"
 
       # The head commit, not the merge ref. A pull_request checkout defaults to the PR merged
       # into its base, and master merged into this branch is not the code that was reviewed or
       # fork-tested. Pinning the SHA also means the approver knows exactly what will run: a push
       # to the branch after the label does not move an approved run.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           submodules: recursive
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install
 
       - name: Install Foundry
@@ -125,8 +113,6 @@ jobs:
           # Step parameter, configured as an environment variable on `testnet-upgrades`: the
           # release tag `DeclareRelease` declares.
           DOTNS_RELEASE_TAG: ${{ vars.DOTNS_RELEASE_TAG }}
-          # Manifest label of the proxy a rollback label names; empty for every other step.
-          ROLLBACK_PROXY: ${{ steps.step.outputs.rollback_proxy }}
         run: |
           set -euo pipefail
           echo "::add-mask::$ACCOUNT_PASSWORD"
@@ -138,7 +124,7 @@ jobs:
       # artifact. Everything else leaves the workspace unchanged.
       - name: Keep the broadcast record
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.step.outputs.script }}-${{ github.run_id }}
           path: |

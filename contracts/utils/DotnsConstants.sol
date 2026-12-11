@@ -15,8 +15,8 @@ library DotnsConstants {
     ///         that opts the precompile in.
     /// @dev Mirrors the upstream `SYSTEM_ADDR` constant in
     ///      `substrate/frame/revive/uapi/sol/ISystem.sol`. Consumed by
-    ///      `DotnsPopController` and `DotnsNameWhitelist` to authenticate
-    ///      Root-origin dispatches via `ISystem.originIsRoot()`.
+    ///      the Root-gated contracts to authenticate Root dispatches via
+    ///      `ISystem.callerIsRoot()`.
     address internal constant REVIVE_SYSTEM = address(0x0900);
 
     /// @notice Address of the Proof-of-Personhood precompile backed by the
@@ -67,28 +67,61 @@ library DotnsConstants {
     ///      and callers page through larger sets with `offset`.
     uint256 internal constant MAX_PAGE_SIZE = 200;
 
+    /// @notice Largest value, in bytes, a store or resolver write accepts.
+    /// @dev pallet-revive rejects an event whose data exceeds 64 KiB, and every such write emits
+    ///      its value, so a larger value would fail with an empty revert on Asset Hub. A text
+    ///      record counts its key and value together.
+    uint256 internal constant MAX_VALUE_BYTES = 32 * 1024;
+
+    /// @notice Shortest label, in bytes, a registration controller mints.
+    /// @dev The name whitelist applies the same floor, so a grant always names a label
+    ///      `registerReserved` can mint.
+    uint256 internal constant MIN_LABEL_LENGTH = 3;
+
     /// @notice Default per-name live-claim cap the name whitelist starts with.
-    /// @dev Governance retunes it on the whitelist within `WHITELIST_MAX_CLAIMANTS_LIMIT`.
-    uint16 internal constant WHITELIST_DEFAULT_MAX_CLAIMANTS = 64;
+    /// @dev Root or the maintainer account retunes it on the whitelist within
+    ///      `WHITELIST_MAX_CLAIMANTS_LIMIT`.
+    uint16 internal constant WHITELIST_DEFAULT_MAX_CLAIMANTS = 24;
 
     /// @notice Default claim-reason byte cap the name whitelist starts with.
-    /// @dev Governance retunes it on the whitelist within `WHITELIST_MAX_REASON_LIMIT`.
+    /// @dev Root or the maintainer account retunes it on the whitelist within
+    ///      `WHITELIST_MAX_REASON_LIMIT`.
     uint256 internal constant WHITELIST_DEFAULT_MAX_REASON_BYTES = 256;
 
-    /// @notice Upper bound on the whitelist live-claim cap. Caps the claim clear-loop below the
-    ///         block gas limit.
-    uint16 internal constant WHITELIST_MAX_CLAIMANTS_LIMIT = 128;
+    /// @notice Upper bound on the whitelist live-claim cap.
+    /// @dev Bounds the claims governance reviews per name. Resolving a name ends its round of
+    ///      claims in one write, so the cap does not bound the cost of a grant.
+    uint16 internal constant WHITELIST_MAX_CLAIMANTS_LIMIT = 30;
 
     /// @notice Upper bound on the whitelist reason byte cap.
     uint256 internal constant WHITELIST_MAX_REASON_LIMIT = 256;
 
     /// @notice Default cap on labels granted in one `grantNames` call.
-    /// @dev Governance retunes it on the whitelist within `WHITELIST_MAX_GRANT_BATCH_LIMIT`.
-    uint16 internal constant WHITELIST_DEFAULT_MAX_GRANT_BATCH = 100;
+    /// @dev Root or the maintainer account retunes it on the whitelist within
+    ///      `WHITELIST_MAX_GRANT_BATCH_LIMIT`.
+    uint16 internal constant WHITELIST_DEFAULT_MAX_GRANT_BATCH = 32;
 
-    /// @notice Upper bound on the `grantNames` batch cap. Bounds one call below the block gas
-    /// limit.
-    uint16 internal constant WHITELIST_MAX_GRANT_BATCH_LIMIT = 256;
+    /// @notice Upper bound on the `grantNames` batch cap.
+    /// @dev At this bound a referendum's `grantNames` still fits the weight one governance call
+    ///      can execute, with every label at the longest DNS label length, since the whitelist
+    ///      stores each label it grants. The pallet-revive benchmark checks it.
+    uint16 internal constant WHITELIST_MAX_GRANT_BATCH_LIMIT = 36;
+
+    /// @notice Default period a whitelist grant binds its name before it expires.
+    /// @dev Root or the maintainer account retunes it on the whitelist within
+    ///      `WHITELIST_MIN_GRANT_DURATION` and
+    ///      `WHITELIST_MAX_GRANT_DURATION`.
+    uint64 internal constant WHITELIST_DEFAULT_GRANT_DURATION = 30 days;
+
+    /// @notice Lower bound on the whitelist grant period, so a grantee has time to commit and
+    ///         register.
+    uint64 internal constant WHITELIST_MIN_GRANT_DURATION = 1 days;
+
+    /// @notice Upper bound on the whitelist grant period, so no grant binds a name for good.
+    uint64 internal constant WHITELIST_MAX_GRANT_DURATION = 365 days;
+
+    /// @notice Longest the maintainer can make a request window, measured from its opening.
+    uint64 internal constant WHITELIST_MAINTAINER_MAX_WINDOW = 90 days;
 
     /// @notice Well-known key the protocol registry is registered under, itself.
     /// @dev Not for discovery: the registry is the bootstrap contract every consumer already
@@ -200,4 +233,38 @@ library DotnsConstants {
     ///      controller does not consult it.
     /// forge-lint: disable-next-line(unsafe-typecast)
     bytes32 internal constant NAME_WHITELIST = bytes32("nameWhitelist");
+
+    /// @notice Well-known key for the maintainer account, which tunes bounded operational values.
+    /// @dev Role: the account the maintenance setters accept besides Root. It is an account, not a
+    ///      contract, so the release tooling publishes no contract for it. Unset, it reads zero
+    ///      and no caller passes as maintainer; Root sets and removes it.
+    /// forge-lint: disable-next-line(unsafe-typecast)
+    bytes32 internal constant MAINTAINER = bytes32("maintainer");
+
+    /// @notice Every well-known protocol registry key declared above.
+    /// @dev The protocol registry seeds its key index from this list (@custom:function
+    ///      IDotnsProtocolRegistry.initializeKeys). The release tooling fails when a key declared
+    ///      here is missing from the list.
+    /// @return keys The well-known keys, in declaration order.
+    function registryKeys() internal pure returns (bytes32[] memory keys) {
+        keys = new bytes32[](18);
+        keys[0] = COST_MODEL;
+        keys[1] = PROTOCOL_REGISTRY;
+        keys[2] = REGISTRAR;
+        keys[3] = CONTROLLER;
+        keys[4] = REGISTRY;
+        keys[5] = REVERSE_RESOLVER;
+        keys[6] = POP_RULES;
+        keys[7] = STORE_FACTORY;
+        keys[8] = RESOLVER;
+        keys[9] = CONTENT_RESOLVER;
+        keys[10] = POP_CONTROLLER;
+        keys[11] = POP_RESOLVER;
+        keys[12] = POP_LENS;
+        keys[13] = NAME_ESCROW;
+        keys[14] = MULTICALL3;
+        keys[15] = CREATE3_FACTORY;
+        keys[16] = NAME_WHITELIST;
+        keys[17] = MAINTAINER;
+    }
 }

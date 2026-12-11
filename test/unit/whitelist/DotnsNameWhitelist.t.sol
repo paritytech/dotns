@@ -7,7 +7,11 @@ import {IDotnsNameWhitelist} from "../../../contracts/whitelist/IDotnsNameWhitel
 import {IDotnsProtocolRegistry} from "../../../contracts/registry/IDotnsProtocolRegistry.sol";
 import {DotnsConstants} from "../../../contracts/utils/DotnsConstants.sol";
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
+import {
+    OwnableUpgradeable
+} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import {Upgrades} from "openzeppelin-foundry-upgrades/Upgrades.sol";
+import {ProtocolOwnedUpgradeable} from "../../../contracts/utils/ProtocolOwnedUpgradeable.sol";
 
 /// @title DotnsNameWhitelist unit tests
 /// @notice Covers claiming, competing claims and resolution, the request window, reservation, the
@@ -30,15 +34,15 @@ contract DotnsNameWhitelistTests is BaseDotns {
                 "DotnsNameWhitelist.sol:DotnsNameWhitelist",
                 abi.encodeCall(
                     DotnsNameWhitelist.initialize,
-                    (owner, IDotnsProtocolRegistry(address(protocolRegistry)))
+                    (IDotnsProtocolRegistry(address(protocolRegistry)))
                 )
             )
         );
         vm.stopPrank();
 
         // The whitelist's admin surface is Root-only, so the suite runs under a Root origin and
-        // the unauthorised-caller tests flip it back with `_mockOriginIsRoot(false)`.
-        _mockOriginIsRoot(true);
+        // the unauthorised-caller tests flip it back with `_mockCallerIsRoot(false)`.
+        _mockCallerIsRoot(true);
         whitelist.setWindow(0, 30 days);
 
         vm.label(address(whitelist), "DotnsNameWhitelist");
@@ -55,8 +59,8 @@ contract DotnsNameWhitelistTests is BaseDotns {
 
     function test_requestName_records_and_emits() public {
         bytes32 node = _nodeOf(BASE_LABEL_A);
-        vm.expectEmit(true, true, false, true, address(whitelist));
-        emit IDotnsNameWhitelist.NameRequested(node, ed, BASE_LABEL_A, REASON);
+        vm.expectEmit(true, true, true, true, address(whitelist));
+        emit IDotnsNameWhitelist.NameRequested(node, ed, ed, BASE_LABEL_A, REASON);
         _request(ed, BASE_LABEL_A);
 
         IDotnsNameWhitelist.Claim memory claim = whitelist.claimOf(BASE_LABEL_A, ed);
@@ -80,6 +84,10 @@ contract DotnsNameWhitelistTests is BaseDotns {
     }
 
     function test_requestName_submitter_may_differ_from_user() public {
+        vm.expectEmit(true, true, true, true, address(whitelist));
+        emit IDotnsNameWhitelist.NameRequested(
+            _nodeOf(BASE_LABEL_A), ed, tiago, BASE_LABEL_A, REASON
+        );
         vm.prank(tiago);
         whitelist.requestName(BASE_LABEL_A, REASON, ed);
         assertEq(whitelist.claimOf(BASE_LABEL_A, ed).user, ed);
@@ -115,6 +123,14 @@ contract DotnsNameWhitelistTests is BaseDotns {
         whitelist.requestName("bad.label", REASON, ed);
     }
 
+    /// @dev `registerReserved` never mints a label below the minimum length, so a claim on one
+    ///      could never be redeemed.
+    function test_requestName_reverts_for_a_label_too_short_to_mint() public {
+        vm.expectRevert(IDotnsNameWhitelist.InvalidLabel.selector);
+        vm.prank(ed);
+        whitelist.requestName("ab", REASON, ed);
+    }
+
     function test_requestName_reverts_when_reserved() public {
         whitelist.setReserved(BASE_LABEL_A, true);
         vm.expectRevert(
@@ -129,7 +145,7 @@ contract DotnsNameWhitelistTests is BaseDotns {
         _request(ed, BASE_LABEL_A);
     }
 
-    function test_accept_picks_winner_and_rejects_losers() public {
+    function test_accept_picks_winner_and_clears_the_round() public {
         _request(ed, BASE_LABEL_A);
         vm.prank(tiago);
         whitelist.requestName(BASE_LABEL_A, "also me", tiago);
@@ -137,8 +153,8 @@ contract DotnsNameWhitelistTests is BaseDotns {
 
         vm.expectEmit(true, true, false, true, address(whitelist));
         emit IDotnsNameWhitelist.NameAccepted(node, ed, BASE_LABEL_A);
-        vm.expectEmit(true, true, false, true, address(whitelist));
-        emit IDotnsNameWhitelist.NameRejected(node, tiago, BASE_LABEL_A);
+        vm.expectEmit(true, false, false, true, address(whitelist));
+        emit IDotnsNameWhitelist.ClaimsCleared(node, BASE_LABEL_A, 0, 2);
         whitelist.accept(BASE_LABEL_A, ed);
 
         assertEq(whitelist.granteeOf(BASE_LABEL_A), ed);
@@ -165,7 +181,7 @@ contract DotnsNameWhitelistTests is BaseDotns {
 
     function test_accept_reverts_for_a_signed_caller() public {
         _request(ed, BASE_LABEL_A);
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
         vm.expectRevert(IDotnsNameWhitelist.NotGovernance.selector);
         vm.prank(tiago);
         whitelist.accept(BASE_LABEL_A, ed);
@@ -221,27 +237,140 @@ contract DotnsNameWhitelistTests is BaseDotns {
         );
     }
 
+    function test_withdrawClaim_frees_a_claim_filed_in_the_callers_name() public {
+        vm.prank(tiago);
+        whitelist.requestName(BASE_LABEL_A, "not ed's words", ed);
+        bytes32 node = _nodeOf(BASE_LABEL_A);
+
+        vm.expectEmit(true, true, false, true, address(whitelist));
+        emit IDotnsNameWhitelist.ClaimWithdrawn(node, ed, BASE_LABEL_A);
+        vm.prank(ed);
+        whitelist.withdrawClaim(BASE_LABEL_A);
+
+        assertEq(whitelist.claimantCount(BASE_LABEL_A), 0);
+        assertEq(whitelist.nameCount(), 0, "an Open name with no claims leaves the active set");
+
+        _request(ed, BASE_LABEL_A);
+        assertEq(whitelist.claimOf(BASE_LABEL_A, ed).submitter, ed, "ed files their own claim");
+    }
+
+    function test_withdrawClaim_reverts_without_a_pending_claim() public {
+        vm.prank(tiago);
+        whitelist.requestName(BASE_LABEL_A, REASON, ed);
+        bytes32 node = _nodeOf(BASE_LABEL_A);
+
+        // Only the beneficiary withdraws: the submitter holds no claim of their own.
+        vm.expectRevert(
+            abi.encodeWithSelector(IDotnsNameWhitelist.NotRequested.selector, node, tiago)
+        );
+        vm.prank(tiago);
+        whitelist.withdrawClaim(BASE_LABEL_A);
+
+        _request(leonardo, BASE_LABEL_B);
+        whitelist.reject(BASE_LABEL_B, leonardo);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IDotnsNameWhitelist.NotRequested.selector, _nodeOf(BASE_LABEL_B), leonardo
+            )
+        );
+        vm.prank(leonardo);
+        whitelist.withdrawClaim(BASE_LABEL_B);
+    }
+
+    /// @dev Resolution ends the round in one write, so a grant costs the same at the claim cap as
+    ///      with no claims, and a batch cannot be pushed past the governance weight limit by
+    ///      claims filed before it enacts.
+    function test_a_grant_costs_the_same_however_many_claims_the_name_holds() public {
+        whitelist.setMaxClaimants(DotnsConstants.WHITELIST_MAX_CLAIMANTS_LIMIT);
+        for (uint160 i = 1; i <= DotnsConstants.WHITELIST_MAX_CLAIMANTS_LIMIT; ++i) {
+            vm.prank(tiago);
+            whitelist.requestName(BASE_LABEL_A, _longReason(), address(uint160(0x1000) + i));
+        }
+
+        uint256 gasBefore = gasleft();
+        whitelist.grantName(BASE_LABEL_B, ed);
+        uint256 emptyCost = gasBefore - gasleft();
+
+        gasBefore = gasleft();
+        whitelist.grantName(BASE_LABEL_A, ed);
+        uint256 fullCost = gasBefore - gasleft();
+
+        assertEq(whitelist.claimantCount(BASE_LABEL_A), 0);
+        assertLt(fullCost, emptyCost + 30_000, "no write per cleared claim");
+    }
+
+    /// @dev A new round starts empty: claims of the round a grant ended stay out of every view,
+    ///      and a self-filed rejection holds only for the round it was made in.
+    function test_a_lapsed_grant_opens_a_new_round_of_claims() public {
+        _request(ed, BASE_LABEL_A);
+        whitelist.reject(BASE_LABEL_A, ed);
+        _request(tiago, BASE_LABEL_A);
+        whitelist.grantName(BASE_LABEL_A, leonardo);
+
+        vm.warp(whitelist.grantExpiresAt(BASE_LABEL_A));
+        whitelist.setWindow(0, 7 days);
+
+        assertEq(whitelist.claimantCount(BASE_LABEL_A), 0, "the earlier claims are gone");
+        assertEq(
+            uint256(whitelist.claimOf(BASE_LABEL_A, tiago).status),
+            uint256(IDotnsNameWhitelist.ClaimStatus.None)
+        );
+        _request(ed, BASE_LABEL_A);
+        assertEq(
+            uint256(whitelist.claimOf(BASE_LABEL_A, ed).status),
+            uint256(IDotnsNameWhitelist.ClaimStatus.Requested),
+            "the rejection held for its round"
+        );
+    }
+
+    function _longReason() internal pure returns (string memory reason) {
+        bytes memory raw = new bytes(DotnsConstants.WHITELIST_MAX_REASON_LIMIT);
+        for (uint256 i; i < raw.length; ++i) {
+            raw[i] = "r";
+        }
+        return string(raw);
+    }
+
     /// @dev Exhaustive over the governance surface rather than a sample. Every `onlyGovernance`
     /// entry point must refuse a signed origin; a per-method test set would silently miss any
     /// method that later lost its gate, which is how the four spot checks below left `reject`,
     /// `grantNames`, `setWindow` and two caps uncovered.
-    function test_every_admin_entry_point_requires_root() public {
-        _mockOriginIsRoot(false);
+    function test_every_maintenance_entry_point_requires_root_or_the_maintainer() public {
+        _mockCallerIsRoot(false);
+
+        bytes[] memory calls = new bytes[](5);
+        calls[0] = abi.encodeCall(IDotnsNameWhitelist.setWindow, (0, 1 days));
+        calls[1] = abi.encodeCall(IDotnsNameWhitelist.setMaxClaimants, (4));
+        calls[2] = abi.encodeCall(IDotnsNameWhitelist.setMaxReasonBytes, (64));
+        calls[3] = abi.encodeCall(IDotnsNameWhitelist.setMaxGrantBatch, (4));
+        calls[4] = abi.encodeCall(IDotnsNameWhitelist.setGrantDuration, (7 days));
+
+        for (uint256 i = 0; i < calls.length; i++) {
+            vm.prank(ed);
+            (bool ok, bytes memory ret) = address(whitelist).call(calls[i]);
+            assertFalse(ok, "a signed caller reached a maintenance entry point");
+            assertEq(
+                ret,
+                abi.encodeWithSelector(ProtocolOwnedUpgradeable.NotRootOrMaintainer.selector, ed),
+                "maintenance gate reverted with something other than NotRootOrMaintainer"
+            );
+        }
+    }
+
+    function test_every_decision_entry_point_requires_root() public {
+        _mockCallerIsRoot(false);
 
         string[] memory batch = new string[](1);
         batch[0] = BASE_LABEL_B;
 
-        bytes[] memory calls = new bytes[](10);
+        // Decisions about who holds a name are Root-only.
+        bytes[] memory calls = new bytes[](6);
         calls[0] = abi.encodeCall(IDotnsNameWhitelist.grantName, (BASE_LABEL_A, ed));
         calls[1] = abi.encodeCall(IDotnsNameWhitelist.grantNames, (batch, ed));
         calls[2] = abi.encodeCall(IDotnsNameWhitelist.accept, (BASE_LABEL_A, ed));
         calls[3] = abi.encodeCall(IDotnsNameWhitelist.reject, (BASE_LABEL_A, ed));
         calls[4] = abi.encodeCall(IDotnsNameWhitelist.revokeName, (BASE_LABEL_A));
         calls[5] = abi.encodeCall(IDotnsNameWhitelist.setReserved, (BASE_LABEL_A, true));
-        calls[6] = abi.encodeCall(IDotnsNameWhitelist.setWindow, (0, 1 days));
-        calls[7] = abi.encodeCall(IDotnsNameWhitelist.setMaxClaimants, (4));
-        calls[8] = abi.encodeCall(IDotnsNameWhitelist.setMaxReasonBytes, (64));
-        calls[9] = abi.encodeCall(IDotnsNameWhitelist.setMaxGrantBatch, (4));
 
         for (uint256 i = 0; i < calls.length; i++) {
             vm.prank(ed);
@@ -274,8 +403,8 @@ contract DotnsNameWhitelistTests is BaseDotns {
     function test_grantName_clears_pending_claims() public {
         _request(tiago, BASE_LABEL_A);
         bytes32 node = _nodeOf(BASE_LABEL_A);
-        vm.expectEmit(true, true, false, true, address(whitelist));
-        emit IDotnsNameWhitelist.NameRejected(node, tiago, BASE_LABEL_A);
+        vm.expectEmit(true, false, false, true, address(whitelist));
+        emit IDotnsNameWhitelist.ClaimsCleared(node, BASE_LABEL_A, 0, 1);
         whitelist.grantName(BASE_LABEL_A, ed);
         assertEq(whitelist.granteeOf(BASE_LABEL_A), ed);
         assertEq(whitelist.claimantCount(BASE_LABEL_A), 0);
@@ -284,6 +413,11 @@ contract DotnsNameWhitelistTests is BaseDotns {
     function test_grantName_reverts_for_zero_user() public {
         vm.expectRevert(IDotnsNameWhitelist.ZeroUser.selector);
         whitelist.grantName(BASE_LABEL_A, address(0));
+    }
+
+    function test_grantName_reverts_for_a_label_too_short_to_mint() public {
+        vm.expectRevert(IDotnsNameWhitelist.InvalidLabel.selector);
+        whitelist.grantName("ab", ed);
     }
 
     function test_grantName_reverts_when_not_open() public {
@@ -326,7 +460,7 @@ contract DotnsNameWhitelistTests is BaseDotns {
     /// @dev Not even the owner revokes: the admin surface is Root-only.
     function test_revokeName_rejects_the_owner() public {
         _grant(ed, BASE_LABEL_A);
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
         vm.expectRevert(IDotnsNameWhitelist.NotGovernance.selector);
         whitelist.revokeName(BASE_LABEL_A);
     }
@@ -376,8 +510,8 @@ contract DotnsNameWhitelistTests is BaseDotns {
     function test_setReserved_clears_pending_claims() public {
         bytes32 node = _nodeOf(BASE_LABEL_A);
         _request(ed, BASE_LABEL_A);
-        vm.expectEmit(true, true, false, true, address(whitelist));
-        emit IDotnsNameWhitelist.NameRejected(node, ed, BASE_LABEL_A);
+        vm.expectEmit(true, false, false, true, address(whitelist));
+        emit IDotnsNameWhitelist.ClaimsCleared(node, BASE_LABEL_A, 0, 1);
         whitelist.setReserved(BASE_LABEL_A, true);
 
         assertTrue(whitelist.isReserved(BASE_LABEL_A));
@@ -396,7 +530,7 @@ contract DotnsNameWhitelistTests is BaseDotns {
     }
 
     function test_setReserved_reverts_for_a_signed_caller() public {
-        _mockOriginIsRoot(false);
+        _mockCallerIsRoot(false);
         vm.expectRevert(IDotnsNameWhitelist.NotGovernance.selector);
         vm.prank(tiago);
         whitelist.setReserved(BASE_LABEL_A, true);
@@ -481,7 +615,7 @@ contract DotnsNameWhitelistTests is BaseDotns {
 
     function test_initialize_reverts_on_second_call() public {
         vm.expectRevert(Initializable.InvalidInitialization.selector);
-        whitelist.initialize(owner, IDotnsProtocolRegistry(address(protocolRegistry)));
+        whitelist.initialize(IDotnsProtocolRegistry(address(protocolRegistry)));
     }
 
     function test_claims_pagination() public {
@@ -585,33 +719,283 @@ contract DotnsNameWhitelistTests is BaseDotns {
         whitelist.setMaxGrantBatch(aboveLimit);
     }
 
-    /// @dev Caps are configuration, and configuration is Root-only too: the owner cannot retune.
+    /// @dev Caps are maintenance values: Root or the maintainer account retunes them, and the
+    ///      owner cannot.
     function test_setMaxClaimants_reverts_for_a_signed_caller() public {
-        _mockOriginIsRoot(false);
-        vm.expectRevert(IDotnsNameWhitelist.NotGovernance.selector);
+        _mockCallerIsRoot(false);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ProtocolOwnedUpgradeable.NotRootOrMaintainer.selector, address(this)
+            )
+        );
         whitelist.setMaxClaimants(10);
     }
 
     function test_governance_root_grants_from_any_caller() public {
         // Root has no address, so the gate admits the call regardless of who submits it.
-        _mockOriginIsRoot(true);
+        _mockCallerIsRoot(true);
         vm.prank(leonardo);
         whitelist.grantName(BASE_LABEL_A, ed);
         assertEq(whitelist.granteeOf(BASE_LABEL_A), ed);
     }
 
     function test_governance_root_reserves_from_any_caller() public {
-        _mockOriginIsRoot(true);
+        _mockCallerIsRoot(true);
         vm.prank(leonardo);
         whitelist.setReserved(BASE_LABEL_A, true);
         assertTrue(whitelist.isReserved(BASE_LABEL_A));
     }
 
-    /// @dev Configuration is Root-only as well, so a referendum retunes the caps.
+    /// @dev Root retunes the caps from any submitter, since Root has no address.
     function test_governance_root_sets_a_cap_from_any_caller() public {
-        _mockOriginIsRoot(true);
+        _mockCallerIsRoot(true);
         vm.prank(leonardo);
         whitelist.setMaxClaimants(7);
         assertEq(whitelist.maxClaimants(), 7);
+    }
+
+    // grant expiry
+
+    function test_initial_grant_duration_is_the_default() public view {
+        assertEq(whitelist.grantDuration(), DotnsConstants.WHITELIST_DEFAULT_GRANT_DURATION);
+    }
+
+    function test_grant_binds_until_its_period_ends() public {
+        _grant(ed, BASE_LABEL_A);
+        uint64 expiresAt = uint64(block.timestamp) + whitelist.grantDuration();
+        assertEq(whitelist.grantExpiresAt(BASE_LABEL_A), expiresAt);
+
+        vm.warp(expiresAt - 1);
+        assertTrue(whitelist.isGrantedTo(BASE_LABEL_A, ed), "live until the last second");
+
+        vm.warp(expiresAt);
+        assertFalse(whitelist.isGrantedTo(BASE_LABEL_A, ed));
+        assertEq(whitelist.granteeOf(BASE_LABEL_A), address(0));
+        assertEq(whitelist.grantExpiresAt(BASE_LABEL_A), 0);
+        assertEq(
+            uint256(whitelist.statusOf(BASE_LABEL_A)), uint256(IDotnsNameWhitelist.NameStatus.Open)
+        );
+
+        IDotnsNameWhitelist.NameView[] memory page = whitelist.names(0, 10);
+        assertEq(page.length, 1, "the lapsed entry stays listed until a write clears it");
+        assertEq(uint256(page[0].status), uint256(IDotnsNameWhitelist.NameStatus.Open));
+        assertEq(page[0].winner, address(0));
+    }
+
+    function test_granteeOfNode_agrees_with_granteeOf() public {
+        bytes32 node = _nodeOf(BASE_LABEL_A);
+        assertEq(whitelist.granteeOfNode(node), address(0));
+
+        _grant(ed, BASE_LABEL_A);
+        assertEq(whitelist.granteeOfNode(node), ed);
+        assertEq(whitelist.granteeOfNode(node), whitelist.granteeOf(BASE_LABEL_A));
+
+        vm.warp(block.timestamp + whitelist.grantDuration());
+        assertEq(whitelist.granteeOfNode(node), address(0), "zero once the grant expires");
+    }
+
+    function test_consume_reverts_after_expiry() public {
+        _grant(ed, BASE_LABEL_A);
+        vm.warp(block.timestamp + whitelist.grantDuration());
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IDotnsNameWhitelist.NotWinner.selector, ed, _nodeOf(BASE_LABEL_A)
+            )
+        );
+        vm.prank(address(dotnsRegistrarController));
+        whitelist.consume(BASE_LABEL_A, ed);
+    }
+
+    function test_grantName_regrants_an_expired_grant_without_a_revoke() public {
+        _grant(ed, BASE_LABEL_A);
+        vm.warp(block.timestamp + whitelist.grantDuration());
+
+        _grant(tiago, BASE_LABEL_A);
+        assertEq(whitelist.granteeOf(BASE_LABEL_A), tiago);
+        assertEq(
+            whitelist.grantExpiresAt(BASE_LABEL_A),
+            uint64(block.timestamp) + whitelist.grantDuration(),
+            "the new grant runs its own period"
+        );
+        assertEq(whitelist.nameCount(), 1);
+    }
+
+    function test_requestName_accepts_an_expired_grant() public {
+        _grant(ed, BASE_LABEL_A);
+        vm.warp(block.timestamp + whitelist.grantDuration());
+        whitelist.setWindow(0, 30 days);
+
+        _request(tiago, BASE_LABEL_A);
+        assertEq(whitelist.claimantCount(BASE_LABEL_A), 1);
+        assertEq(whitelist.granteeOf(BASE_LABEL_A), address(0));
+    }
+
+    function test_setReserved_reserves_an_expired_grant() public {
+        _grant(ed, BASE_LABEL_A);
+        vm.warp(block.timestamp + whitelist.grantDuration());
+
+        whitelist.setReserved(BASE_LABEL_A, true);
+        assertTrue(whitelist.isReserved(BASE_LABEL_A));
+
+        whitelist.setReserved(BASE_LABEL_A, false);
+        assertEq(whitelist.granteeOf(BASE_LABEL_A), address(0), "the lapsed winner is gone");
+        assertEq(whitelist.nameCount(), 0);
+    }
+
+    function test_revokeName_tidies_an_expired_grant() public {
+        _grant(ed, BASE_LABEL_A);
+        vm.warp(block.timestamp + whitelist.grantDuration());
+
+        vm.expectEmit(true, true, false, true, address(whitelist));
+        emit IDotnsNameWhitelist.NameRevoked(_nodeOf(BASE_LABEL_A), ed, BASE_LABEL_A);
+        whitelist.revokeName(BASE_LABEL_A);
+        assertEq(whitelist.nameCount(), 0);
+    }
+
+    function test_a_reserved_name_never_expires() public {
+        whitelist.setReserved(BASE_LABEL_A, true);
+        vm.warp(block.timestamp + DotnsConstants.WHITELIST_MAX_GRANT_DURATION + 1);
+        assertTrue(whitelist.isReserved(BASE_LABEL_A));
+    }
+
+    function test_setGrantDuration_applies_to_later_grants_only() public {
+        _grant(ed, BASE_LABEL_A);
+        uint64 grantedAt = uint64(block.timestamp);
+        uint64 firstExpiry = grantedAt + DotnsConstants.WHITELIST_DEFAULT_GRANT_DURATION;
+
+        vm.expectEmit(false, false, false, true, address(whitelist));
+        emit IDotnsNameWhitelist.GrantDurationSet(90 days);
+        whitelist.setGrantDuration(90 days);
+        assertEq(
+            whitelist.grantExpiresAt(BASE_LABEL_A), firstExpiry, "a live grant keeps its expiry"
+        );
+
+        _grant(leonardo, BASE_LABEL_B);
+        assertEq(whitelist.grantExpiresAt(BASE_LABEL_B), grantedAt + 90 days, "a new grant uses it");
+
+        whitelist.setGrantDuration(1 days);
+        assertEq(whitelist.grantExpiresAt(BASE_LABEL_A), firstExpiry, "lowering moves no grant");
+        vm.warp(firstExpiry - 1);
+        assertTrue(whitelist.isGrantedTo(BASE_LABEL_A, ed), "still bound until its own expiry");
+    }
+
+    function test_setGrantDuration_reverts_out_of_range() public {
+        uint64 belowLimit = DotnsConstants.WHITELIST_MIN_GRANT_DURATION - 1;
+        uint64 aboveLimit = DotnsConstants.WHITELIST_MAX_GRANT_DURATION + 1;
+
+        vm.expectRevert(IDotnsNameWhitelist.GrantDurationOutOfRange.selector);
+        whitelist.setGrantDuration(belowLimit);
+
+        vm.expectRevert(IDotnsNameWhitelist.GrantDurationOutOfRange.selector);
+        whitelist.setGrantDuration(aboveLimit);
+    }
+
+    function test_initializeGrantExpiry_reverts_on_an_initialised_whitelist() public {
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        vm.prank(owner);
+        whitelist.initializeGrantExpiry();
+    }
+
+    /// @dev Stands in for a whitelist upgraded from a version without expiry: the grant period,
+    ///      the legacy expiry and the grant's `expiresAt` are zeroed in storage, as they read
+    ///      before the upgrade. Such a grant must run its period from the upgrade.
+    function test_a_grant_made_before_expiry_runs_its_period_from_the_upgrade() public {
+        _grant(ed, BASE_LABEL_A);
+
+        // Slot 7 packs the window (low 128 bits) with `grantDuration` and the legacy expiry.
+        bytes32 configSlot = bytes32(uint256(7));
+        uint256 config = uint256(vm.load(address(whitelist), configSlot));
+        vm.store(address(whitelist), configSlot, bytes32(config & type(uint128).max));
+
+        // A record's first slot packs status (byte 0), winner (bytes 1-20) and expiresAt.
+        bytes32 recordSlot = keccak256(abi.encode(_nodeOf(BASE_LABEL_A), uint256(2)));
+        uint256 record = uint256(vm.load(address(whitelist), recordSlot));
+        vm.store(
+            address(whitelist), recordSlot, bytes32(record & ~(uint256(type(uint64).max) << 168))
+        );
+
+        // Between an upgrade and `initializeGrantExpiry`, the grant keeps binding however long the
+        // gap, so an upgrade without the call cannot open the name to other paths.
+        vm.warp(block.timestamp + 400 days);
+        assertTrue(whitelist.isGrantedTo(BASE_LABEL_A, ed), "binds before the clock starts");
+        assertEq(whitelist.granteeOf(BASE_LABEL_A), ed);
+        assertEq(whitelist.grantExpiresAt(BASE_LABEL_A), type(uint64).max);
+
+        uint64 upgradedAt = uint64(block.timestamp);
+        vm.prank(owner);
+        whitelist.initializeGrantExpiry();
+
+        assertEq(whitelist.grantDuration(), DotnsConstants.WHITELIST_DEFAULT_GRANT_DURATION);
+        assertTrue(whitelist.isGrantedTo(BASE_LABEL_A, ed), "still bound right after the upgrade");
+        assertEq(
+            whitelist.grantExpiresAt(BASE_LABEL_A),
+            upgradedAt + DotnsConstants.WHITELIST_DEFAULT_GRANT_DURATION
+        );
+
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        vm.prank(owner);
+        whitelist.initializeGrantExpiry();
+    }
+
+    /// @dev A grant made after an upgrade and before `initializeGrantExpiry` finds no grant
+    ///      period. It takes no expiry of its own, so it binds until the call and then shares the
+    ///      legacy expiry, and never lapses at the moment it is made.
+    function test_a_grant_made_before_initializeGrantExpiry_binds_until_the_call() public {
+        bytes32 configSlot = bytes32(uint256(7));
+        uint256 config = uint256(vm.load(address(whitelist), configSlot));
+        vm.store(address(whitelist), configSlot, bytes32(config & type(uint128).max));
+
+        _grant(ed, BASE_LABEL_A);
+        vm.warp(block.timestamp + 400 days);
+        assertTrue(whitelist.isGrantedTo(BASE_LABEL_A, ed), "binds without a grant period");
+        assertEq(whitelist.grantExpiresAt(BASE_LABEL_A), type(uint64).max);
+
+        uint64 upgradedAt = uint64(block.timestamp);
+        vm.prank(owner);
+        whitelist.initializeGrantExpiry();
+        assertEq(
+            whitelist.grantExpiresAt(BASE_LABEL_A),
+            upgradedAt + DotnsConstants.WHITELIST_DEFAULT_GRANT_DURATION
+        );
+    }
+
+    /// @dev Governance may set a period after an upgrade and before `initializeGrantExpiry`. The
+    ///      legacy expiry is still unset, so old grants keep binding, and the later call still
+    ///      sets it, keeping the period governance chose.
+    function test_an_early_setGrantDuration_keeps_old_grants_binding() public {
+        _grant(ed, BASE_LABEL_A);
+
+        bytes32 configSlot = bytes32(uint256(7));
+        uint256 config = uint256(vm.load(address(whitelist), configSlot));
+        vm.store(address(whitelist), configSlot, bytes32(config & type(uint128).max));
+        bytes32 recordSlot = keccak256(abi.encode(_nodeOf(BASE_LABEL_A), uint256(2)));
+        uint256 record = uint256(vm.load(address(whitelist), recordSlot));
+        vm.store(
+            address(whitelist), recordSlot, bytes32(record & ~(uint256(type(uint64).max) << 168))
+        );
+
+        vm.warp(block.timestamp + 400 days);
+        whitelist.setGrantDuration(90 days);
+        assertTrue(whitelist.isGrantedTo(BASE_LABEL_A, ed), "an early period opens nothing");
+        assertEq(whitelist.grantExpiresAt(BASE_LABEL_A), type(uint64).max);
+
+        uint64 upgradedAt = uint64(block.timestamp);
+        vm.prank(owner);
+        whitelist.initializeGrantExpiry();
+        assertEq(whitelist.grantDuration(), 90 days, "the governance period is kept");
+        assertEq(whitelist.grantExpiresAt(BASE_LABEL_A), upgradedAt + 90 days);
+    }
+
+    function test_initializeGrantExpiry_is_root_or_owner_only() public {
+        bytes32 configSlot = bytes32(uint256(7));
+        uint256 config = uint256(vm.load(address(whitelist), configSlot));
+        vm.store(address(whitelist), configSlot, bytes32(config & type(uint128).max));
+        _mockCallerIsRoot(false);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, ed)
+        );
+        vm.prank(ed);
+        whitelist.initializeGrantExpiry();
     }
 }

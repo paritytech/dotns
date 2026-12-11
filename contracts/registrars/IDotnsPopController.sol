@@ -217,7 +217,8 @@ interface IDotnsPopController is IDotnsController {
     error InvalidPersonhoodLabel();
 
     /// @notice Thrown when a personhood name to reserve already has an owner on the registrar, so
-    /// the queued reservation could never be claimed.
+    /// the queued reservation could never be claimed, or when a personhood name to issue or reserve
+    /// holds a live grant on the name whitelist, which only its grantee may register.
     error PersonhoodNameUnavailable();
 
     /// @notice Thrown when a device name is issued again while its subname already exists.
@@ -273,9 +274,10 @@ interface IDotnsPopController is IDotnsController {
     /// @custom:emits PendingClaimStashed, with @custom:emits NameRegistered deferred to
     /// @custom:function settlePendingClaims when the claim settles. The reservation only runs
     /// when `reservedLabel` is non-empty: it requires a letters-only personhood label
-    /// (otherwise @custom:reverts InvalidPersonhoodLabel) with no owner on the registrar
-    /// (otherwise @custom:reverts PersonhoodNameUnavailable), since a name that already has an
-    /// owner could never be claimed. This validation runs before both the issuance and any queue
+    /// (otherwise @custom:reverts InvalidPersonhoodLabel) with no owner on the registrar and no
+    /// live grant on the name whitelist (otherwise @custom:reverts PersonhoodNameUnavailable),
+    /// since a name that already has an owner could never be claimed and a granted name is its
+    /// grantee's alone. This validation runs before both the issuance and any queue
     /// mutation, so an already-registered `reservedLabel` aborts the whole call and the candidate
     /// receives no device name either; callers should validate the reserved label before
     /// attesting rather than relying on this revert. It then clears up to
@@ -303,7 +305,8 @@ interface IDotnsPopController is IDotnsController {
     /// proof-size stays below per-call limits. Reverts with @custom:reverts InvalidPersonhoodLabel
     /// when the label is empty, is not lowercase ASCII letters (so a hyphen or any digit rejects
     /// it), or is governance-reserved, and with @custom:reverts PersonhoodNameUnavailable when the
-    /// label already has an owner on the registrar and so could never be claimed. When the user
+    /// label already has an owner on the registrar and so could never be claimed, or holds a live
+    /// grant on the name whitelist. When the user
     /// already holds an active reservation for `label`, that reservation stays as it is, with
     /// the same place in the queue and the same expiry, so the call is safe to retry. Otherwise
     /// moving the user out of a prior queue @custom:emits ReservationRelinquished and only empties
@@ -331,8 +334,9 @@ interface IDotnsPopController is IDotnsController {
     /// issued as a subname (`joseph` beneath its numeric container `42`) and a personhood name as
     /// a second-level name, so a caller holding a node must check that the node is the one `label`
     /// resolves to under those rules before reading this answer as being about what it holds; node
-    /// identity is what names the object. Set at mint and never cleared, so it is unaffected by a
-    /// name later becoming transferable; the soulbound flag is a transfer rule and cannot stand in
+    /// identity is what names the object. Set at mint and cleared only when governance revokes the
+    /// name (@custom:function IDotnsPopGovernance.revokeName), so it is unaffected by a name later
+    /// becoming transferable; the soulbound flag is a transfer rule and cannot stand in
     /// for it.
     /// @param label Bare label without the TLD, for example `joseph.42`.
     /// @return issued True when this controller issued `label`.
@@ -342,7 +346,10 @@ interface IDotnsPopController is IDotnsController {
     /// @dev Callable only under a Root origin (otherwise @custom:reverts NotRoot). The label must
     /// be a letters-only personhood label (otherwise @custom:reverts InvalidPersonhoodLabel), and
     /// must not classify as governance-reserved or as a device-name shape (otherwise
-    /// @custom:reverts InvalidPersonhoodLabel). The gateway also defers to PopRules as the single
+    /// @custom:reverts InvalidPersonhoodLabel). A label holding a live grant on the name whitelist
+    /// is its grantee's alone and @custom:reverts PersonhoodNameUnavailable for every user, the
+    /// grantee included, who registers it through the public controller's `registerReserved`.
+    /// The gateway also defers to PopRules as the single
     /// cross-flow authority: when PopRules carries a live base-name slot held by another user (this
     /// controller's prior queue head, or a sibling controller's write), the call reverts
     /// @custom:reverts NotHolder before any queue mutation. Two orthogonal axes drive the state
@@ -418,9 +425,12 @@ interface IDotnsPopController is IDotnsController {
         returns (bool reserved, address holder);
 
     /// @notice Updates the reservation duration used to decide when queue entries expire.
-    /// @dev Owner-gated (otherwise @custom:reverts OwnableUnauthorizedAccount). A duration below
-    /// `MIN_RESERVATION_DURATION` @custom:reverts ReservationDurationTooLow, and one above
-    /// `MAX_RESERVATION_DURATION` @custom:reverts ReservationDurationTooHigh. Emits
+    /// @dev Root or the maintainer account, otherwise @custom:reverts NotRootOrMaintainer. Every
+    /// queue entry expires against the current duration, so the new value applies to every live
+    /// entry; the maintainer can only raise it,
+    /// otherwise @custom:reverts MaintainerNotAllowed. A duration below `MIN_RESERVATION_DURATION`
+    /// @custom:reverts ReservationDurationTooLow, and one above `MAX_RESERVATION_DURATION`
+    /// @custom:reverts ReservationDurationTooHigh. Emits
     /// @custom:emits ReservationDurationSet on success.
     function setReservationDuration(uint64 duration) external;
 
@@ -471,8 +481,8 @@ interface IDotnsPopController is IDotnsController {
     function reservedLabelOf(bytes32 labelhash) external view returns (string memory label);
 
     /// @notice Returns the window, in seconds, after which a reservation-queue entry lapses.
-    /// @dev Governance-configurable via @custom:function setReservationDuration. Pending claims do
-    /// not lapse.
+    /// @dev Set by Root or the maintainer account via @custom:function setReservationDuration.
+    /// Pending claims do not lapse.
     /// @return duration Reservation duration in seconds.
     function reservationDuration() external view returns (uint64 duration);
 
@@ -485,8 +495,10 @@ interface IDotnsPopController is IDotnsController {
     /// the user leaves the pending-claim enumeration set once their queue empties. At most
     /// `limit` entries are processed so a large queue cannot exceed the block gas limit;
     /// `moreRemaining` reports whether entries are left for a follow-up call, and a `limit` of
-    /// zero settles nothing. Writes are idempotent on an already-locked store slot, so a claim
-    /// whose label was independently written settles harmlessly. Emits
+    /// zero settles nothing. An entry whose store row is already written, for example
+    /// independently or by an earlier entry for the same name, is removed without a write or an
+    /// event. So is an entry for a name the user no longer holds, because governance revoked it.
+    /// Emits
     /// @custom:emits PendingClaimSettled and @custom:emits NameRegistered per settled entry, with
     /// `settledBy` set to the caller so a third-party settlement is distinguishable from a
     /// self-settlement.

@@ -16,9 +16,10 @@ import {IDotnsProtocolRegistry} from "../../contracts/registry/IDotnsProtocolReg
 /// @custom:security-contact admin@parity.io
 contract DeployPopSystem is BaseDeployer {
     /// @notice Default reservation duration for the PoP controller.
-    /// @dev Mirrors `pallet_resources::UsernameReservationDuration`; the owner
-    ///      rotates it post-deploy via `DotnsPopController.setReservationDuration`.
-    uint64 public constant DEFAULT_RESERVATION_DURATION = 7 days;
+    /// @dev Gives a device-name holder a month to reach personhood and claim the personhood
+    ///      name they reserved. Root or the maintainer account changes it post-deploy via
+    ///      `DotnsPopController.setReservationDuration`.
+    uint64 public constant DEFAULT_RESERVATION_DURATION = 30 days;
 
     function run() external {
         address owner = msg.sender;
@@ -47,9 +48,7 @@ contract DeployPopSystem is BaseDeployer {
         proxy = _broadcastDeployUups(
             owner,
             "DotnsPopResolver.sol:DotnsPopResolver",
-            abi.encodeCall(
-                DotnsPopResolver.initialize, (owner, IDotnsProtocolRegistry(protocolRegistry))
-            ),
+            abi.encodeCall(DotnsPopResolver.initialize, (IDotnsProtocolRegistry(protocolRegistry))),
             "DotnsPopResolver"
         );
     }
@@ -66,7 +65,7 @@ contract DeployPopSystem is BaseDeployer {
             "DotnsPopController.sol:DotnsPopController",
             abi.encodeCall(
                 DotnsPopController.initialize,
-                (owner, IDotnsProtocolRegistry(protocolRegistry), DEFAULT_RESERVATION_DURATION)
+                (IDotnsProtocolRegistry(protocolRegistry), DEFAULT_RESERVATION_DURATION)
             ),
             "DotnsPopController"
         );

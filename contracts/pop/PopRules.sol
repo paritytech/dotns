@@ -4,9 +4,7 @@ pragma solidity ^0.8.34;
 
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import {
-    OwnableUpgradeable
-} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {ProtocolOwnedUpgradeable} from "../utils/ProtocolOwnedUpgradeable.sol";
 import {
     ERC165Upgradeable
 } from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
@@ -40,7 +38,7 @@ import {IPersonhood} from "../external/personhood/IPersonhood.sol";
 contract PopRules is
     Initializable,
     UUPSUpgradeable,
-    OwnableUpgradeable,
+    ProtocolOwnedUpgradeable,
     ERC165Upgradeable,
     IPopRules
 {
@@ -77,11 +75,10 @@ contract PopRules is
     /// @dev Runs once behind the proxy; subsequent calls trigger @custom:reverts
     ///      InvalidInitialization via the `initializer` modifier. Amounts come from the cost model
     ///      registered under `DotnsConstants.COST_MODEL`, so no price is seeded here.
-    /// @param initialOwner Address that owns the contract once initialised.
     /// @param registry Protocol-level address registry used to resolve sibling contracts.
-    function initialize(address initialOwner, IDotnsProtocolRegistry registry) public initializer {
-        __Ownable_init(initialOwner);
+    function initialize(IDotnsProtocolRegistry registry) public initializer {
         __ERC165_init();
+        _requireProtocolRegistry(address(registry));
         protocolRegistry = registry;
     }
 
@@ -90,7 +87,7 @@ contract PopRules is
         // Opening the short-name band to the public path is a governance decision, so it is gated
         // on a substrate Root origin rather than the owner. `msg.sender` is deliberately not read:
         // a Root origin has no account behind it, so reading it would trap.
-        require(SystemUtils.originIsRoot(), NotRoot());
+        require(SystemUtils.callerIsRoot(), NotRoot());
         shortNamesEnabled = enabled;
         emit ShortNamesEnabledUpdated(enabled);
     }
@@ -295,33 +292,6 @@ contract PopRules is
     }
 
     /// @inheritdoc IPopRules
-    function transferFloor(
-        string calldata name,
-        address from,
-        address to
-    )
-        external
-        view
-        override
-        returns (uint256 floor)
-    {
-        _requireLabel(name);
-        if (from == to) return 0;
-        (PopStatus required,, uint256 baseLength) = _classifyValidatedName(name);
-        uint256 ownPrice = _priceValidatedName(baseLength);
-
-        PopStatus toTier = _personhoodTier(to);
-        uint256 reachComponent = _meetsReach(required, toTier) ? 0 : ownPrice;
-
-        PopStatus fromTier = _personhoodTier(from);
-        // `_personhoodTier` never returns Reserved, so users are in {NoStatus, Devicehood,
-        // Personhood} and enum comparison reflects tier ordering directly.
-        uint256 downgradeComponent = toTier < fromTier ? ownPrice : 0;
-
-        return reachComponent > downgradeComponent ? reachComponent : downgradeComponent;
-    }
-
-    /// @inheritdoc IPopRules
     function popStatusOf(address account) external view override returns (PopStatus tier) {
         return _personhoodTier(account);
     }
@@ -342,21 +312,16 @@ contract PopRules is
     }
 
     /// @notice Single canonical "is `userStatus` at reach for `required`?" predicate.
-    /// @dev Both `priceWithCheck` and `transferFloor` build on this so the tier-eligibility rule
-    /// lives in exactly one place and the callers cannot disagree about who clears a given label.
-    /// `_personhoodTier` never returns `Reserved`, so `userStatus` is in `{NoStatus, Devicehood,
-    /// Personhood}` and the enum comparison reflects tier ordering directly. A `Reserved`
-    /// `required` (governance label) is unreachable by any verified user, so the comparison returns
-    /// false and the caller charges the friction fee, providing defence-in-depth if a Reserved
-    /// label ever enters circulation.
+    /// @dev `_personhoodTier` never returns `Reserved`, so `userStatus` is in `{NoStatus,
+    /// Devicehood, Personhood}` and the enum comparison reflects tier ordering directly. A
+    /// `Reserved` `required` (governance label) is unreachable by any verified user, so the
+    /// comparison returns false.
     function _meetsReach(PopStatus required, PopStatus userStatus) private pure returns (bool) {
         return userStatus >= required;
     }
 
     /// @notice Amount for a base length at the current cost-model version.
     /// @dev The cost-model registry owns the curve; this contract passes it only the base length.
-    ///      The call is a view because it runs on the ERC721 transfer floor read through
-    ///      @custom:function transferFloor.
     function _priceValidatedName(uint256 baseLength) internal view returns (uint256 priceValue) {
         return _costModelRegistry().priceForBaseLength(baseLength);
     }
@@ -504,8 +469,13 @@ contract PopRules is
         return interfaceId == type(IPopRules).interfaceId || super.supportsInterface(interfaceId);
     }
 
+    /// @inheritdoc ProtocolOwnedUpgradeable
+    function _protocolRegistryAddress() internal view override returns (address registry) {
+        return address(protocolRegistry);
+    }
+
     /// @inheritdoc UUPSUpgradeable
-    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+    function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner {}
 
     /// @notice Returns the release this network declares it runs, read live from the protocol
     ///         registry so every dotNS contract reports one synchronised value.

@@ -16,7 +16,44 @@ dotNS is a naming system for Polkadot. An account can register a .dot name, rece
 
 ### System diagram
 
-![System diagram](./diagrams/system.png)
+```mermaid
+flowchart LR
+    gateway["<b>dotNS gateway pallet</b><br/>Asset Hub runtime<br/>verifies devicehood and personhood"]
+    gov["<b>Governance</b><br/>Root<br/>maintainer account<br/>bootstrap owner, until renounced"]
+    users["<b>Accounts and apps</b><br/>wallets, dApps, CLI"]
+    readers["<b>Readers</b><br/>wallets, indexers, web gateways"]
+
+    subgraph dotns["dotNS contracts"]
+        direction TB
+        reg["<b>Registration</b><br/><code>DotnsRegistrarController</code><br/><code>DotnsPopController</code>"]
+        rules["<b>Rules and pricing</b><br/><code>PopRules</code><br/><code>DotnsCostModelRegistry</code><br/><code>DotnsNameWhitelist</code>"]
+        own["<b>Ownership</b><br/><code>DotnsRegistrar</code><br/><code>DotnsRegistry</code><br/><code>DotnsNameEscrow</code>"]
+        rec["<b>Records</b><br/><code>DotnsResolver</code><br/><code>DotnsContentResolver</code><br/><code>DotnsReverseResolver</code><br/><code>DotnsPopResolver</code><br/><code>LabelStore</code><br/><code>UserStore</code>"]
+    end
+
+    gateway -- "issue and reserve device<br/>and personhood names" --> dotns
+    gov -- "grants, revocations,<br/>settings, upgrades" --> dotns
+    dotns <-- "register, request grants,<br/>transfer, subnames, records,<br/>release and redeem, upkeep" --> users
+    dotns <-- "resolve names,<br/>read state" --> readers
+
+    reg -- "check price<br/>and eligibility" --> rules
+    reg -- "mint" --> own
+    reg -- "write first records" --> rec
+
+    classDef actor fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#0f172a
+    classDef runtime fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#0f172a
+    classDef governance fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#0f172a
+    classDef contract fill:#ffffff,stroke:#16a34a,stroke-width:2px,color:#0f172a
+    classDef reader fill:#fce7f3,stroke:#db2777,stroke-width:2px,color:#0f172a
+    class users actor
+    class gateway runtime
+    class gov governance
+    class reg,rules,own,rec contract
+    class readers reader
+    style dotns fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#0f172a
+```
+
+Every contract finds the others through `DotnsProtocolRegistry`, the protocol's address book. Readers can batch calls through Multicall3 and read PoP data through `DotnsPopLens`.
 
 ## Actors
 
@@ -24,8 +61,9 @@ dotNS is a naming system for Polkadot. An account can register a .dot name, rece
 | --- | --- |
 | **Anyone with an account** | Register an available name on the public paid path, within the bands in [Who can register a name](#who-can-register-a-name). Own it, transfer it, attach records, issue subnames beneath it. |
 | **An account with devicehood or personhood** | Receive a device name or a personhood name issued through the dotNS gateway pallet, at no cost. See [DotnsPopController](#dotnspopcontroller). |
-| **Root (governance)** | Gates every name that skips pricing or personhood: issues per-name grants, mints a reserved name directly, drives the gateway, and opens the short-name band. It cannot seize, reassign, or destroy a name anyone already holds — see [What governance controls](#what-governance-controls). |
-| **The contract owner** | Deploys, upgrades, and wires the protocol registry. Not an allocator by design, but `DotnsProtocolRegistry.set` and `DotnsRegistrar.addController` both reach the same outcome, so treat the owner as trusted infrastructure rather than a constrained role. |
+| **Root (governance)** | Gates every name that skips pricing or personhood: issues per-name grants, mints a reserved name directly, drives the gateway, and opens the short-name band. It can also revoke any name except a device container, whoever holds it and however it was issued, evict a personhood name's reservation queue, and spend the escrow's protocol fee balance. A revoked name goes back into circulation rather than to anyone in particular, though governance can then issue it again through the reserved path or the gateway like any other available name. See [Revoking a name](#revoking-a-name). |
+| **The maintainer account** | Tunes bounded operational values alongside Root: the escrow cooldown and redeem window, the reservation duration, and the whitelist window, caps and grant period. It moves a value only in the direction that cannot disrupt what is under way: it can raise the reservation duration, the grant period and the grant batch cap but not lower them, never opens a request window and only lengthens one Root opened, and can only raise the claim and reason caps while a window is open or scheduled. Root must set it explicitly under the `maintainer` key of the protocol registry, and can remove it again; until it is set, no account can act as maintainer. |
+| **The bootstrap owner** | Deploys a fresh deployment, wires the protocol registry and upgrades, alongside Root, until it gives up its powers or Root removes it. While it holds the role it is trusted infrastructure: `DotnsProtocolRegistry.set` and `DotnsRegistrar.addController` both reach the same outcome as allocating a name. `DotnsProtocolRegistry` holds it and every other contract reads it from there. It cannot be transferred. The owner or Root renounces it once, on the protocol registry, and after that Root is the only governance of every contract. On a runtime where a Root call fails the gate behind a proxy, that renounce leaves no account able to govern, Root included, so the owner renounces only after a Root call has passed the gate. The renounce refuses to complete while any registered contract still reports an owner of its own. |
 | **Anyone, as upkeep** | Permissionless maintenance: expire a stale reservation, settle another user's deferred label write, submit a granted registration on the beneficiary's behalf. None of these confer any claim on a name. |
 
 
@@ -81,31 +119,31 @@ Names of five characters or fewer are never sold on the public path, which rejec
 
 ### Worked examples
 
-The path decides whether the amount is a refundable deposit, a non-refundable fee, or nothing at all. Every amount below is the flat launch deposit of 10 DOT.
+The path decides whether the amount is a refundable deposit or nothing at all. Every amount below is the flat launch deposit of 10 DOT.
 
 | Name | Base length | Path | Amount | Held as |
 |---|---|---|---|---|
 | `gavinwood` | 9 | public, own key | 10 DOT | refundable deposit |
-| `gavinwood` | 9 | public, someone else pays | 10 DOT | protocol fee |
+| `gavinwood` | 9 | public, someone else pays | 10 DOT | refundable deposit, owned by the name's owner |
 | `andrewsays` | 10 | public, own key | 10 DOT | refundable deposit |
 | `andrew` | 6 | public, own key (switch on, proof of personhood) | 10 DOT | refundable deposit |
 | `alicebob42` | 10 | public, own key | 10 DOT | refundable deposit |
 | any six-to-eight name | 6 to 8 | gateway path | none | no deposit, no fee |
-| `andrew`, moved to a wallet that cannot clear its band | 6 | transfer | 10 DOT | protocol fee |
+| `andrew`, moved to a wallet that cannot clear its band | 6 | transfer | none | free; the deposit moves with the name |
 
-### Deposits and protocol fees
+### Deposits
 
 Registering a name under your own key locks a refundable deposit equal to the name's price. The deposit is bound to the name rather than to you, so it travels with the token on every transfer and unlocks only when the current holder releases the name back to escrow.
 
-A name someone else pays for, and a transfer, pay a non-refundable fee instead. When a third party pays for another wallet's registration, the charge is the same owner-side price, with no separate friction added; it routes to a single protocol fee pot, and the owner's escrow slot is seeded with a zero amount so the release lifecycle stays reachable. A gateway grant carries neither a deposit nor a fee. The protocol fee pot only ever grows: it backs no refunds, and nothing burns, sweeps, or withdraws from it. Refunds draw solely on the separate per-asset reserve that deposits fund. A holder's own deposit is their money held in trust and is never moved into fees.
+A name someone else pays for locks the same deposit, owned by the name's owner: a third party who pays for another wallet's registration gives that owner the deposit, which the owner collects on release. A gateway grant carries no deposit. Refunds draw solely on the per-asset reserve that deposits fund, and a holder's deposit is their money held in trust. The escrow also holds a protocol fee balance that earlier releases collected from transfer fees and cross-payer registration charges. Nothing credits it, and only governance can spend it, through `withdrawProtocolFees`.
 
-### Transfers re-price at the name's own length
+### Transfers are free
 
-Publicly registered names transfer freely and charge the name's own price, but only in two cases: the recipient cannot clear the name's band, or the move is a personhood downgrade, where the recipient's tier is lower than the sender's. Passing a six-character name to a wallet that could never have registered it costs the name's own price, so there is no cheap way to hand a band-gated name to a party who could not have earned it. A move between two wallets that both clear the band, and a move to the same address, cost nothing. The fee, when one is owed, settles into the protocol fee pot. The deposit, when present, rides with the name: the escrow position rebinds to the new holder rather than refunding, and only releasing the name back to escrow unlocks the locked deposit.
+Every transferable name moves for free, whatever its length and the holders' tiers, and a transfer that carries value reverts. The bands apply at registration only: once registered, a name can go to any wallet. The deposit, when present, rides with the name: the escrow position rebinds to the new holder rather than refunding, and only releasing the name back to escrow unlocks the locked deposit.
 
-Names minted through the gateway pallet are soulbound: they stay bound to the person who earned them and cannot be transferred at all. Any transfer of a gateway-issued name reverts, and quoting a transfer fee for one reverts rather than returning a price. Everything else about the name works normally, so its owner still sets records, issues subnames, and manages the name.
+Names minted through the gateway pallet are soulbound: they stay bound to the person who earned them and cannot be transferred at all. Only a governance revocation ends the holding (see [Revoking a name](#revoking-a-name)). Any transfer of a gateway-issued name reverts. Everything else about the name works normally, so its owner still sets records, issues subnames, and manages the name.
 
-A bare transfer does not reset the name's records. Registration and reclaim from escrow both point the registry record back at the default reverse resolver, but a direct ERC-721 `transferFrom` never calls the registry, so a name sold privately arrives still pointing at the seller's resolver. A buyer should overwrite the records they care about rather than assume they start clean.
+A transfer clears nothing. The name arrives with its records, its subnames and its resolver pointer, exactly as the seller left them, and the deposit moves with it. A seller who wants to hand over a clean name clears it first (see [Clearing records and subnames](#clearing-records-and-subnames)); a buyer should check what a name carries rather than assume it starts clean.
 
 ### Versioned pricing
 
@@ -118,16 +156,20 @@ Releasing a name starts two independent clocks, and the distinction between them
 | Clock | Length | What it gates |
 |---|---|---|
 | `withdrawAvailableAt` | release + `cooldown` (15 minutes at launch, at most 1 hour) | When the holder may credit the deposit to themselves through `withdraw` |
-| `redeemableUntil` | release + `redeemWindow` (1 day at launch, governance may set 1 to 30 days) | When the holder's exclusive claim ends and `reclaim` opens to anyone |
+| `redeemableUntil` | release + `redeemWindow` (1 day at launch, Root or the maintainer account may set 1 to 30 days) | When the holder's exclusive claim ends and `reclaim` opens to anyone |
 
 Both are stamped at release time, so a governance change never moves the clocks on a name already released. Inside the redeem window the name belongs to its previous holder, and `DotnsRegistrar.available` reports false so no client advertises it as free. The holder has two mutually exclusive options:
 
-- `redeem` returns the token and moves no value. The position keeps its recipient, asset and amount, so the deposit stays locked and the name lands back in its exact pre-release state, releasable again later on a fresh pair of clocks. This is the undo for an accidental release.
+- `redeem` returns the token and moves no value. The position keeps its recipient, asset and amount, so the deposit stays locked and the name is releasable again later on a fresh pair of clocks. This is the undo for an accidental release of the name, but not of its records: those were cleared at release and do not come back.
 - `withdraw` credits the deposit and forfeits the right to redeem. A holder paid for the name cannot also take it back, otherwise they would hold a name no deposit backs.
 
-Once `redeemableUntil` passes, `reclaim` is permissionless through the ordinary commit-reveal path, whether or not the previous holder ever withdrew. If the position still holds value, reclaim settles it: the amount is credited to the previous holder's pull-payment balance and stays claimable with no deadline. The value follows the departing holder; the name does not wait for them. Cross-paid registrations and grant-backed reserved registrations seed zero-amount positions, so those names have nothing to withdraw and nothing to settle, but they move through release, redeem and reclaim like any other name.
+Once `redeemableUntil` passes, `reclaim` is permissionless through the ordinary commit-reveal path, whether or not the previous holder ever withdrew. If the position still holds value, reclaim settles it: the amount is credited to the previous holder's pull-payment balance and stays claimable with no deadline. The value follows the departing holder; the name does not wait for them. Grant-backed reserved registrations seed zero-amount positions, so those names have nothing to withdraw and nothing to settle, but they move through release, redeem and reclaim like any other name.
 
-Gateway-issued (soulbound) names never enter this lifecycle. Releasing a name transfers it into escrow custody, and a soulbound name reverts on any transfer, so it holds no position and has no release, redeem, or reclaim path. It stays with the person who earned it.
+Releasing a name gives up its records and subnames along with it. The moment the escrow takes custody it clears the name, so every address, content hash and text record reads as unset and every subname beneath it, at any depth, stops resolving. Whoever gets the name next, the same holder through `redeem` or a new owner through `reclaim`, starts clean.
+
+Storage on Asset Hub carries a deposit, locked when a slot is first written and released to whoever signs the transaction that zeroes it. Release deletes the address and content hash outright, so their deposit returns to the holder releasing the name. Text records and subnames cannot be listed, so release only hides them and their deposit stays locked. A holder who wants it back deletes them before releasing (see [Clearing records and subnames](#clearing-records-and-subnames)); after release that path moves with the name.
+
+Gateway-issued (soulbound) names never enter this lifecycle. Releasing a name transfers it into escrow custody, and a soulbound name reverts on any transfer, so it holds no position and has no release, redeem, or reclaim path. It stays with the person who earned it unless governance revokes it (see [Revoking a name](#revoking-a-name)).
 
 ### Cost-model versioning
 
@@ -135,11 +177,34 @@ A pricing model's values are fixed for its life: the flat model's deposit, or th
 
 ### What governance controls
 
-Governance chooses a model's values when it deploys one, and the contracts hold them coherent and nothing more: a flat deposit above zero; for the scarcity candidate, D and F above zero, F no greater than D, and D within a ceiling that keeps the multiplication below nine characters from overflowing. Beyond these checks there is no cap on how high or low the amounts go and no limit on how fast they move, so any rate limit or advance notice comes from the governance process rather than from these contracts. Governance also opens or closes the short-name market with the switch, tunes the release cooldown within its one-hour bound, sets the redeem window between 1 and 30 days, and sets the gateway's reservation duration. None of these controls lets governance seize, reassign, or destroy a name anyone already holds.
+Governance chooses a model's values when it deploys one, and the contracts hold them coherent and nothing more: a flat deposit above zero; for the scarcity candidate, D and F above zero, F no greater than D, and D within a ceiling that keeps the multiplication below nine characters from overflowing. Beyond these checks there is no cap on how high or low the amounts go and no limit on how fast they move, so any rate limit or advance notice comes from the governance process rather than from these contracts. Governance also opens or closes the short-name market with the switch. Root or the maintainer account tunes the release cooldown within its one-hour bound, sets the redeem window between 1 and 30 days, and sets the gateway's reservation duration, which the maintainer can only raise. None of these controls touches a name anyone already holds; taking a name back is a separate Root call, described in [Revoking a name](#revoking-a-name).
+
+### Revoking a name
+
+Governance holds Root and can take back any name: a public name at any price, a reserved name, a subname at any depth, a device name or a personhood name. Revoking clears the name first and then frees it, so it behaves like a released name that nobody may redeem.
+
+| Call | Takes back | What happens |
+|---|---|---|
+| `DotnsRegistrar.revoke(tokenId)` | A second-level name registered on the public or reserved path, including one in escrow custody after a release | The escrow position is settled and removed, the name's records and subnames are cleared, its registry record is deleted, and the token is burned. |
+| `DotnsRegistry.revokeSubname(parentNode, labelhash)` | A subname other than a device name, whoever holds its parent | The subname is deleted as its parent's owner would delete it, with its records and every subname beneath it. |
+| `DotnsPopController.revokeName(label)` | A device name or personhood name the gateway issued | The gateway's state about the name is cleared (its issued flag, chat key and device link), then the name goes as above: a personhood name is revoked on the registrar, a device name is deleted from its container. |
+
+All three are Root-gated and revert with `NotRoot` for a signed caller. The registrar refuses a soulbound name and the registry refuses a device name, so a name the gateway issued always goes through the PoP controller, which is the only contract that knows what the gateway stored about it. A numeric device container is soulbound, since only the PoP controller can mint a two-character name, and it is never an issued name, so neither path can revoke it and the device names inside it are unaffected.
+
+- **Deposit.** Any deposit the name's escrow position still holds is credited to the holder's pull-payment balance, claimable at once through `claimWithdrawal`. A deposit already withdrawn is not credited again. The credit is written under Root, which carries the storage-deposit caveat in [KNOWN_ISSUES.md](./KNOWN_ISSUES.md#4-root-written-storage-refunds-deposits-nobody-paid).
+- **No redeem.** Revocation is final. The position is removed, so a released name loses its redeem window, and the name is available again at once.
+- **Starts clean.** Whoever gets the name next, the previous holder included, finds no records, no subnames and no gateway records, and a public registration of a former personhood name is transferable. A subname that was never linked is the exception: nothing above it can reach it, so it keeps resolving. Link the name's subnames first (`linkSubname`) when that matters.
+- **Usual rules still apply.** The name is registrable again under the same rules as any available name, by whoever registers it first. Anyone holding a matured commitment for it can take it straight away, so when governance means to hand the name to someone, it does that in the same batch as the revoke. A PoP reservation on its base name, such as `alice` for `alice42`, still blocks the public path for everyone but the user at the front of that queue. Revoking a name never touches reservations, including the holder's own: batch `evictReservation(holder)` to end one user's reservation, or `evictReservations` to free the base name entirely.
+- **Left in place.** The holder's `LabelStore` row stays, as after a transfer, and so does their reverse record: `nameOf` reads empty while they don't hold the name, and shows it again if they get it back. A whitelist grant that Root's own mint left `Claimed` (see `registerReserved`) becomes usable once the name is revoked, so batch `DotnsNameWhitelist.revokeName` with the revoke in that case. A gateway pending claim for the label stays in the holder's queue too, and settling it later removes it without writing anything unless the name is theirs again by then.
+- **Gateway pallet records (limitation).** The gateway pallet keeps its own record of each account's names (`AccountNames`) and of each person's alias, and it has no call that clears them. A revocation cannot touch them, so the pallet still rejects that account and that person when they ask for a personhood name again (`AccountAlreadyRegistered`, `AliasAlreadyRegistered`). A revoked personhood holder therefore cannot get a new personhood name through the gateway until the pallet gains a Root call that clears those records. See [KNOWN_ISSUES.md](./KNOWN_ISSUES.md#5-a-revoked-personhood-holder-stays-registered-in-the-gateway-pallet).
+
+`DotnsPopController.evictReservations(label)` clears a personhood name's whole reservation queue in one call, however full, and releases the PopRules slot the queue held, so the name is reservable and registrable at once. It is the remedy for a queue filled with candidates an attester controls: clearing the attester's allowance in the gateway pallet stops new reservations, and eviction removes the ones already queued. It emits `ReservationsEvicted`, which ends every reservation in that queue. An empty queue is left as it is.
+
+`DotnsPopController.evictReservation(user)` ends just one user's reservation, wherever it sits in its queue, so governance can remove the entries it wants gone without evicting the users waiting behind them. When that user is at the front, the reservation and its PopRules slot move to the next user in line. It emits `ReservationRelinquished`. A user with no active reservation is left as they are.
 
 ### Refund ledgers
 
-The escrow keeps two separate pull-payment ledgers. One has no cooldown and serves as the fallback when a registration overpayment cannot be pushed back to the sender inline. The other gives every credit its own cooldown clock and holds transfer-fee overpayments. A deposit unlocked by releasing a funded name lands on the no-cooldown ledger; its delay comes instead from the position's own `withdrawAvailableAt` stamp, so once `withdraw` lands the credit is immediately pullable. Clients enumerate pending refunds through the escrow's public views, which page under a fixed cap so discovery stays bounded.
+The escrow keeps two separate pull-payment ledgers. One has no cooldown and serves as the fallback when a registration overpayment cannot be pushed back to the sender inline; that overpayment is credited to the name's owner, like the deposit. The other gives every entry its own cooldown clock and holds the transfer-fee overpayments earlier releases credited; nothing adds to it. A deposit unlocked by releasing a funded name lands on the no-cooldown ledger; its delay comes instead from the position's own `withdrawAvailableAt` stamp, so once `withdraw` lands the credit is immediately pullable. `claimWithdrawal` pays the no-cooldown balance to its owner, and `claimWithdrawalTo` pays it to an address the owner names, which is how a contract that rejects incoming value collects its overpayment. Clients enumerate pending refunds through the escrow's public views, which page under a fixed cap so discovery stays bounded.
 
 Clients that need the exact moment a released name becomes registrable should read `redeemableUntil` from `getReleasePosition` rather than polling `available`.
 
@@ -166,7 +231,7 @@ Commit-reveal controller for the public registration path. A caller first submit
 
 ### DotnsPopController
 
-Dedicated controller for the gateway path. Its caller is the dotNS gateway pallet (`DotnsGateway`), a pallet in the Asset Hub runtime maintained in the [individuality-community](https://github.com/paritytech/individuality-community/tree/main/pallets/dotns-gateway) repository. The pallet verifies a user's devicehood (an attester reservation) or personhood (a ring-membership proof), then calls this controller through a dispatcher contract. The controller lives behind its own UUPS proxy with its own storage and is registered on the registrar via addController alongside the commit-reveal controller. Its gated entry points are callable only under a substrate Root origin, which the controller verifies itself by reading `originIsRoot` from the revive System precompile.
+Dedicated controller for the gateway path. Its caller is the dotNS gateway pallet (`DotnsGateway`), a pallet in the Asset Hub runtime maintained in the [individuality-community](https://github.com/paritytech/individuality-community/tree/main/pallets/dotns-gateway) repository. The pallet verifies a user's devicehood (an attester reservation) or personhood (a ring-membership proof), then calls this controller directly. The controller lives behind its own UUPS proxy with its own storage and is registered on the registrar via addController alongside the commit-reveal controller. Its gated entry points are callable only under a substrate Root origin, which the controller verifies itself by reading `callerIsRoot` from the revive System precompile. The check passes only for a Root dispatch made to the controller itself, so a contract reached later in the same Root transaction cannot pass it.
 
 Today the gateway path does not write a standalone user-status mapping. It materialises that path through gateway-issued labels, PoP resolver records, and reservation queue state; user tier checks for public pricing still come from the personhood precompile/context read.
 
@@ -174,17 +239,15 @@ The first, issueDeviceName, issues a device name to a user. The gateway-facing i
 
 The second, issuePersonhoodName, issues a personhood name. The label is lowercase ASCII letters only, the same rule the device-name stem follows, so a hyphen or an interior digit is rejected even though both are valid in a public name. Whether the call is a claim against a prior reservation or a fresh standalone issuance is derived from on-chain reservation state; the caller does not choose. The link argument selects the chat-key source: inherit from a prior device name, or accept a fresh one in the payload. When inheriting, the call also writes the device link (personhood => device) and personhood link (device => personhood) records on the PoP resolver in the same transaction so downstream consumers can resolve either direction without scanning events.
 
-Each personhood name has a reservation queue of up to `MAX_RESERVATION_QUEUE` users. Only the user at the front can claim the name. A user who reserves a name again while their reservation for it is active keeps their place and their expiry. A reservation lasts `reservationDuration` (7 days by default); once it expires, the user behind takes the front only after a call clears the expired reservation from the front (see [Clearing expired reservations](#clearing-expired-reservations)).
+Each personhood name has a reservation queue of up to `MAX_RESERVATION_QUEUE` users. Only the user at the front can claim the name. A name that holds a live whitelist grant cannot be reserved (`PersonhoodNameUnavailable`). A user who reserves a name again while their reservation for it is active keeps their place and their expiry. A reservation lasts `reservationDuration` (30 days by default); once it expires, the user behind takes the front only after a call clears the expired reservation from the front (see [Clearing expired reservations](#clearing-expired-reservations)).
 
 PopRules records the user at the front of the queue as the holder of the personhood name. The controller updates the record whenever the front changes: when the first user joins, when the front user leaves with `relinquishReservation`, when clearing reaches a user with an active reservation, and when a claim ends the queue or clearing empties it. Clearing that stops before an active reservation leaves the record as it is.
 
 A user who leaves a queue through the gateway, by reserving or claiming another name, only empties their entry in it. The next call on that name clears the entry like an expired one. The public commit-reveal flow checks PopRules when pricing a name, so nobody can buy a queued name there, the user at the front included: a queued name is taken only through a gateway claim.
 
-`issuePersonhoodName` lets only the user at the front claim a queued name, while their reservation is still running, and rejects anyone else with `NotHolder`. It also rejects device names and governance-reserved labels with `InvalidPersonhoodLabel`. Another controller authorised on the registrar could write its own PopRules reservation for a name with no queue here; none does today, and `issuePersonhoodName` would reject other users with `NotHolder` in that case too.
+`issuePersonhoodName` lets only the user at the front claim a queued name, while their reservation is still running, and rejects anyone else with `NotHolder`. It also rejects device names and governance-reserved labels with `InvalidPersonhoodLabel`, and a name that holds a live whitelist grant with `PersonhoodNameUnavailable`, for every user: the grantee registers that name through `registerReserved`. Another controller authorised on the registrar could write its own PopRules reservation for a name with no queue here; none does today, and `issuePersonhoodName` would reject other users with `NotHolder` in that case too.
 
-Every way of leaving a queue emits an event: `ReservationClaimed`, `ReservationRelinquished` or `ReservationExpired`. Together with `ReservationQueued`, these let an indexer rebuild every queue. A claim ends the reservation of everyone in the queue, so `ReservationClaimed` covers the users behind the claimant too.
-
-The gateway pallet binds three deprecated entrypoints, reserveLiteName, reserveBaseName and registerBaseName, through `IDotnsPopControllerLegacy`. Each forwards to issueDeviceName, issueDeviceNameWithReservation and issuePersonhoodName respectively with the same selector it always had, and its label errors are `InvalidLiteLabel` and `InvalidBaseLabel`, the ones the pallet decodes. New integrations use the current entrypoints.
+Every way of leaving a queue emits an event: `ReservationClaimed`, `ReservationRelinquished`, `ReservationExpired` or `ReservationsEvicted`, when governance evicts the queue or the name was registered while it was queued. Together with `ReservationQueued`, these let an indexer rebuild every queue. A claim or an eviction ends the reservation of everyone in the queue, so `ReservationClaimed` and `ReservationsEvicted` cover every user in it.
 
 #### Clearing expired reservations
 
@@ -195,9 +258,11 @@ Two calls clear a queue:
 - **A gateway call** clears up to `MAX_QUEUE_STEPS_PER_CALL` (4) expired reservations from the front before doing its own work, counting entries left empty by users who dropped out, because the gateway pallet calls the controller under a fixed weight limit. A reservation keeps that progress, so a longer run clears over several reservations. A claim keeps it only if it succeeds: with the front still expired after 4, it reverts with `NotHolder` and the revert discards the clearing.
 - **`expireReservation(label)`** clears the whole queue in one call. Anyone can call it; the gateway pallet never does.
 
+When clearing reaches a user whose name was registered while it was queued, through a grant or on the public flow after the PopRules reservation lapsed, the queue ends with `ReservationsEvicted` and its PopRules slot is released, so no user is left waiting for a name they can no longer claim.
+
 Apps should therefore call `expireReservation(label)` before a gateway reservation or claim whenever the name's queue is not empty (`reservationMeta(labelhash)` reports its entries), and before a public purchase when PopRules reports the name reserved but `isReservedForClaim` returns false. The call changes nothing when no reservation has expired.
 
-A queue holds at most `MAX_RESERVATION_QUEUE` entries, counting the slots of users who left it. Clearing frees those slots only once it reaches them, so a queue can turn new reservations away until its front user claims or leaves, or their reservation expires and a call clears the queue.
+A queue holds at most `MAX_RESERVATION_QUEUE` entries. A user who leaves from the back frees their slot at once, so one account cannot fill a queue by joining and leaving it. A user who leaves from the middle leaves a slot that still counts until clearing reaches it, so a queue can turn new reservations away until its front user claims or leaves, or their reservation expires and a call clears the queue.
 
 #### Gateway call budget
 
@@ -206,25 +271,44 @@ Other measures keep gateway calls within the same weight limit:
 - **Expiry and claims write nothing per entry.** Clearing only moves the queue's front past expired entries, and a claim ends the whole queue at once. Users left behind read as having no reservation (`userReservation` and `reservationEntry` return empty) until they reserve again. A claim emits only `ReservationClaimed`, which ends the reservation of every user in that name's queue; indexers apply it to the open `ReservationQueued` events for the name. Expiry still emits `ReservationExpired` for each entry it clears.
 - **Containers can be prepared.** The first device name in a numeric container also mints the container. `prepareDeviceContainer` (permissionless) mints it ahead of time, so the gateway call does not pay for it.
 - **One queue per call.** A gateway call that moves a user to another name only empties their entry in the old queue, so it never clears two queues or updates PopRules for both.
+- **One whitelist read.** Issuing or reserving a personhood name checks the name whitelist for a live grant once, by node, so the whitelist makes no lookup of its own.
 - **One call per reservation move.** When the front of a queue changes hands, the controller moves the PopRules reservation with `reassignBaseNameForPop`, which emits the same events as a release followed by a reservation.
 
 #### Early testnet quirk: LabelStore deployment
 
-Pop-gateway issuances mint the name and persist its label, but LabelStore deployment is deferred for users who have not yet interacted with the protocol from their own address. The current pallet-revive runtime does not let substrate Root deploy contracts on behalf of an account it does not control, so the per-user LabelStore cannot be created at the moment the gateway writes. The controller stamps a pending-claim entry instead, and settlement writes the label into the owner's store, deploying the store on the first write. Settlement is permissionless via settlePendingClaims: the owner settles their own store, or anyone settles a given owner's entries at any time and pays the cost. Settlement always writes the label rather than dropping the entry, so a pending name is never stranded. When the runtime supports root-origin contract deployment, the deferred path collapses to a no-op and the issuance flow becomes one transaction end-to-end. This is a runtime limitation, not a protocol design choice.
+Pop-gateway issuances mint the name and persist its label, but LabelStore deployment is deferred for users who have not yet interacted with the protocol from their own address. Root could deploy the store from the controller's frame, but every storage slot a Root dispatch writes records a deposit that pallet-revive never charges (see [KNOWN_ISSUES.md](./KNOWN_ISSUES.md#4-root-written-storage-refunds-deposits-nobody-paid)), and a new store is a whole contract of such slots. The controller stamps a pending-claim entry instead, and settlement writes the label into the owner's store, deploying the store on the first write. Settlement is permissionless via settlePendingClaims: the owner settles their own store, or anyone settles a given owner's entries at any time and pays the cost. Settlement always writes the label and never drops the entry, so a pending name is never stranded. Once pallet-revive charges the deposit for Root writes, the controller can deploy the store at issuance, the deferred path collapses to a no-op and the issuance flow becomes one transaction end-to-end.
 
-Deferred settlement has no transfer-pricing consequence, because gateway-issued names are soulbound and cannot be transferred at all. The transfer-floor price is derived by reading the label from the sender's LabelStore, so a name held before its label is settled would have no readable label to price against; making gateway names non-transferable removes that path entirely rather than relying on settlement to close it.
+Deferred settlement does not affect transfers, because gateway-issued names are soulbound and cannot be transferred at all.
 
 ### DotnsRegistrar
 
-ERC721-backed registrar that tokenises second-level names: a name's tokenId is `uint256(node)` (see [Identifiers](#identifiers)). Minting is restricted to every address in the controllers mapping; the mapping is owner-gated through addController and removeController. Every other contract in the system that needs to check "is this address authorised to drive name state?" consults this mapping rather than keeping a parallel list, which is what lets multiple controllers coexist on the same registrar without per-contract configuration changes.
+ERC721-backed registrar that tokenises second-level names: a name's tokenId is `uint256(node)` (see [Identifiers](#identifiers)). Minting is restricted to every address in the controllers mapping; the mapping is set through addController and removeController, which Root or the bootstrap owner can call. Every other contract in the system that needs to check "is this address authorised to drive name state?" consults this mapping rather than keeping a parallel list, which is what lets multiple controllers coexist on the same registrar without per-contract configuration changes.
 
-The registrar owns transferability. A name is marked soulbound at mint when the caller is the address registered under POP_CONTROLLER, so only the gateway path can issue a soulbound name and no other controller can lock a public one. The marker is set once and never cleared, and isSoulbound reports it. The transfer hook rejects every transfer of a soulbound name, including a move to the holder's own address and a release into escrow, so a gateway-issued name can never leave its holder's wallet. Only the mint is exempt, because the marker is set just after it.
+The registrar owns transferability. A name is marked soulbound at mint when the caller is the address registered under POP_CONTROLLER, so only the gateway path can issue a soulbound name and no other controller can lock a public one. The registrar reads the key at every mint, so whatever it names can mint soulbound names: it must only ever point at the PoP controller. Repointing it affects future mints only, since names already marked stay soulbound. The marker is set once and cleared only when governance revokes the name, and isSoulbound reports it. The transfer hook rejects every transfer of a soulbound name, including a move to the holder's own address and a release into escrow, so a gateway-issued name can never be moved out of its holder's wallet. Only a governance revocation ends the holding, by burning the name. Only the mint is exempt, because the marker is set just after it.
 
 ### DotnsRegistry
 
 Forward registry mapping node to (owner, resolver) and supporting subnode creation. When a second-level name is minted on the registrar, the matching controller wires the node to the new owner through this registry. Privileged node wiring defers to the same controllers mapping on the registrar, so both controllers can write without the registry tracking controllers of its own.
 
-Subnames are created by the parent name's owner. A subname carries its own (owner, resolver) and can in turn carry subnames, so the registry is the place the name hierarchy actually lives. Nesting is bounded by the whole path rather than by a depth counter: the dotted parent path a caller submits is capped at 255 octets. That is a protocol limit rather than the RFC 1035 figure it resembles, since the RFC bound counts a wire-format name including its length bytes and its TLD. Each level of a subname is stored as its full dotted name in the owner's LabelStore, and that row cannot be deleted, so an uncapped path would let a parent owner write an arbitrarily long permanent row into an address they chose.
+Subnames are created by the parent name's owner. A subname carries its own (owner, resolver) and can in turn carry subnames, so the registry is the place the name hierarchy actually lives. Nesting is bounded twice. A new subname sits at most `MAX_SUBNAME_DEPTH` (8) levels below its second-level name, because every read of a subname checks each level above it (see [Clearing records and subnames](#clearing-records-and-subnames)). And the dotted parent path a caller submits is capped at 255 octets. That is a protocol limit rather than the RFC 1035 figure it resembles, since the RFC bound counts a wire-format name including its length bytes and its TLD. Each level of a subname is stored as its full dotted name in the owner's LabelStore, and that row cannot be deleted, so an uncapped path would let a parent owner write an arbitrarily long permanent row into an address they chose.
+
+#### Clearing records and subnames
+
+Neither a name's text records nor its subnames can be listed on chain, so clearing never visits them. The registry keeps versions per node instead, and bumping one is a single write whatever the name holds:
+
+- `clearRecords(node)` bumps the node's record version. Resolvers stamp every record with the version it was written under and read anything stamped with an older one as unset. It also points the node back at the default resolver.
+- `clearSubnames(node)` bumps the node's subname version. A subname resolves only while the version it was created under is still its parent's, all the way up, so every subname beneath the node stops resolving: its owner reads as zero, it has no authority, and its records read as unset.
+- `clear(node)` does both. The escrow calls it on release.
+- `deleteSubname(parent, labelhash)` removes one subname and everything beneath it. Subnames are parent-sovereign, so this is the parent's call, not the subname holder's.
+
+All four take the same authority as any other write to the node, or for `deleteSubname` to its parent. A cleared or deleted subname can be created again and starts empty, even for the same holder. A clear leaves the bytes written before in storage, where nothing reads them, and their storage deposit stays locked.
+
+Deleting is how an owner gets that deposit back, and only what the owner knows about can be deleted:
+
+- Writing an empty value deletes a record: `setAddress(node, address(0))`, `setContenthash(node, "")`, `setText(node, key, "")`. The value and its version stamp are both zeroed, and so is the block a contenthash was written in. This also frees a text key a clear has already hidden.
+- `deleteSubname` zeroes the subname's record and its parent link. One version slot stays, so the subname, created again, cannot pick up its old records or children. Subnames beneath it are cleared but keep their storage, so to free everything, delete from the deepest subname up. Consumers that index records or subnames learn of a clear from the registry's `RecordsCleared` and `SubnamesCleared` events, one per clear, since descendants emit nothing of their own.
+
+A record stamped zero matches the version every node starts at, so it stays readable until its node is first cleared. A subname with no recorded parent needs linking (`linkSubname`, permissionless) before a clear above it reaches it, and so does every level between it and that clear. The upgrade links every existing subname before anything is cleared.
 
 The registry exposes isAuthorised(node, account) as the canonical check for whether an address may manage a node: the stored owner for a subname, or the ERC-721 holder, a single-token approvee, or an operator-for-all on the registrar for a tokenised name. Sibling contracts consult this view so a single registrar-level approval delegates management across the protocol rather than each contract maintaining its own approval list.
 
@@ -261,17 +345,17 @@ A separated label reaches the chain only through the gateway path: the public pa
 
 Tier assignment is read on every pricing call, not stored: PopRules queries the alias-accounts personhood precompile at DotnsConstants.PERSONHOOD with the dotns context (bytes32("dotns")), and translates the returned status byte into a PopStatus (0=NoStatus, 1=Devicehood, 2=Personhood; the precompile itself names them None, Lite and Full). Unknown tier bytes collapse to NoStatus, so a future precompile addition fails closed rather than silently being treated as a higher tier. There is no on-chain self-attestation; users obtain personhood off-chain through the People-chain ring proof and the alias-accounts pallet propagates the result via XCM.
 
-Classification is not the same thing as effective holder context. A long label such as andrewsays is always a NoStatus-tier label by shape, but it may be held by a Personhood, Devicehood, or NoStatus account. Consumers that need to know what rules apply to that live name should combine three reads: classify the label, query the registrar owner, then query the owner's dotns-context PoP status through the precompile (`PopRules.popStatusOf`). The escrow position is the economic qualifier: if the token has an active release position with a non-zero amount, it came through the refundable NoStatus deposit path; if no such deposit exists, a verified holder can own the same long label without it being deposit-backed. In other words, andrewsays does not become a Personhood-tier label when a Personhood account owns it, but the owner can still hold personhood for transfer pricing, reverse resolution, and UI display.
+Classification is not the same thing as effective holder context. A long label such as andrewsays is always a NoStatus-tier label by shape, but it may be held by a Personhood, Devicehood, or NoStatus account. Consumers that need to know what rules apply to that live name should combine three reads: classify the label, query the registrar owner, then query the owner's dotns-context PoP status through the precompile (`PopRules.popStatusOf`). The escrow position is the economic qualifier: if the token has an active release position with a non-zero amount, it came through the paid public path, whoever paid; if no such deposit exists, the name was issued for free, so a verified holder can own the same long label without it being deposit-backed. In other words, andrewsays does not become a Personhood-tier label when a Personhood account owns it, but the owner can still hold personhood for reverse resolution and UI display. Any transferable name moves for free whatever its holder's tier.
 
-Name grants are the exception path for users or organisations that need to register without satisfying the live PoP tier check. dotNS still does not accept self-attestation: the contracts only consume PoP status from the personhood precompile, and a user cannot set or prove their own status inside dotNS. Instead, `DotnsNameWhitelist` binds a specific label to a specific beneficiary, and registerReserved mints it at zero base cost, bypassing the PoP pricing gate while still using the normal commit-reveal and availability checks. Only governance issues a grant: every admin action on the whitelist requires a substrate Root dispatch, so no key can grant a name, the contract owner included. A Root dispatch can also mint a reserved name directly, without a grant. That covers the whitelist path; the registrar's controller set and the protocol registry's keys are still owner-managed, so an owner retains other routes to the same outcome.
+Name grants are the exception path for users or organisations that need to register without satisfying the live PoP tier check. dotNS still does not accept self-attestation: the contracts only consume PoP status from the personhood precompile, and a user cannot set or prove their own status inside dotNS. Instead, `DotnsNameWhitelist` binds a specific label to a specific beneficiary, and registerReserved mints it at zero base cost, bypassing the PoP pricing gate while still using the normal commit-reveal and availability checks. Only governance issues a grant: every decision about who holds a name on the whitelist requires a substrate Root dispatch, so no key can grant a name, the bootstrap owner or the maintainer account included. A Root dispatch can also mint a reserved name directly, without a grant. That covers the whitelist path. The registrar's controller set and the protocol registry's keys are managed by Root or the bootstrap owner, so a bootstrap owner keeps other routes to the same outcome until it is renounced.
 
-A grant is deliberately narrow. It names one label rather than permitting any available name, it names the address the name must mint to, and it is spent by that mint, so it cannot seed a second registration. The gate reads the intended owner rather than the caller, so a relayer may submit the registration on the beneficiary's behalf; the name still lands on the beneficiary. The reserved path writes no reverse record, because the submitter is not necessarily the beneficiary and setReverseName overwrites unconditionally; the owner claims their own primary afterwards through claimReverseRecord.
+A grant is deliberately narrow. It names one label rather than permitting any available name, it names the address the name must mint to, and it is spent by that mint, so it cannot seed a second registration. While it is live, it binds the label on every path: the paid `register` path and the gateway refuse the label for everyone, the grantee included, so `registerReserved` is the only way to register it. A grant expires a governance-set period after it is made, 30 days by default. The label is then open to every path again, and governance can grant it afresh without revoking the old grant. The gate reads the intended owner rather than the caller, so a relayer may submit the registration on the beneficiary's behalf; the name still lands on the beneficiary. The reserved path writes no reverse record, because the submitter is not necessarily the beneficiary and setReverseName overwrites unconditionally; the owner claims their own primary afterwards through claimReverseRecord.
 
 A granted name moves through the same release lifecycle as any other name. The grant is free, so the mint seeds a zero-amount escrow position rather than a refundable deposit, but the position is what `release` checks, so the holder can release the name and, once the redeem window passes, it becomes reclaimable and available again. A long label that comes back this way can be re-registered by anyone through the ordinary paid path. A reserved-tier label cannot, because `register` refuses it, so it waits for a fresh grant or a direct Root dispatch; either way `registerReserved` reclaims it out of escrow rather than minting, since the token still exists.
 
 A grant is a governance action. `grantName` is Root-only, so on a production network it is proposed and decided on-chain as a referendum, and on a test network it is a sudo-dispatched call. See [Name grants](./DEPLOYMENTS.md#name-grants-whitelisting) for the dispatch. 
 
-A grant does not register a name or bypass ownership rules; it only permits the named address to register that one label without a PoP status.
+A grant does not register a name or bypass ownership rules; it only permits the named address to register that one label without a PoP status, and keeps everyone else off it until the grant is spent or expires.
 
 PopRules also holds the cross-flow reservation table, keyed by base name. The PoP controller writes it on every reservation-queue head transition: it takes a base name directly and rejects the update when the slot is held by a different user, so the caller's local queue bookkeeping never silently diverges from the PopRules state. The commit-reveal controller writes no reservation: it reads the slot when it prices a name, and clears a reclaimed name's stale slot. `reserveBaseName` is the write path for any other authorised controller, bounded to base lengths 6 to 8.
 
@@ -285,7 +369,7 @@ Reads are open but fail-closed: nameOf(address) re-validates current ownership a
 
 ### DotnsContentResolver
 
-Stores contenthash and text records per node. This is where external content links (for example IPFS hashes) and arbitrary key-value text records (for example social handles, verification metadata) live. Writes accept the node owner, any address the registry recognises as authorised for the node through isAuthorised (the ERC-721 holder, a single-token approvee, or an operator-for-all on the registrar), or an operator approved directly on this resolver; reads are open. The registry-recognised path lets a registrar-level name admin manage records without a separate grant, while the resolver-local operator is a narrower record-only delegation that confers no power over ownership or transfer. Authority is evaluated against the current owner on every write, so transferring a name reassigns write access to it automatically. That covers the node transferred and not the nodes beneath it: a subname carries its own owner in the registry, and transferring the parent does not change it. A seller therefore keeps write access to every subname they minted until the buyer reassigns each one with `setSubnodeOwner`. The set is derivable from the registry's `NewOwner` events, and reclaiming is one call per subname.
+Stores contenthash and text records per node. This is where external content links (for example IPFS hashes) and arbitrary key-value text records (for example social handles, verification metadata) live. Every text write emits two events. `TextUpdated` logs the key only as its hash, which lets a consumer filter by key but not read it. `TextChanged`, emitted alongside it in the shape of the ENS public resolver's event, also carries the key in its data, so an indexer can list the keys a node has set. `contenthashUpdatedAtBlock(node)` returns the block in which the current contenthash was written, so a client can tell how recently a name's content changed without scanning logs; it reads zero once the hash is deleted or cleared. Writes accept the node owner, any address the registry recognises as authorised for the node through isAuthorised (the ERC-721 holder, a single-token approvee, or an operator-for-all on the registrar), or an operator approved directly on this resolver; reads are open. The registry-recognised path lets a registrar-level name admin manage records without a separate grant, while the resolver-local operator is a narrower record-only delegation that confers no power over ownership or transfer. Authority is evaluated against the current owner on every write, so transferring a name reassigns write access to it automatically. That covers the node transferred and not the nodes beneath it: a subname carries its own owner in the registry, and transferring the parent does not change it. A seller therefore keeps write access to every subname they minted until the buyer takes them back: one at a time with `deleteSubname`, or all at once with `clearSubnames`; reassigning one with `setSubnodeOwner` keeps its records and the subnames beneath it (see [Clearing records and subnames](#clearing-records-and-subnames)). The set is derivable from the registry's `NewOwner` events.
 
 Choosing a delegation mechanism:
 
@@ -315,6 +399,8 @@ Without it, each contract would store direct addresses to every contract it call
 
 The registered keys include REGISTRAR, CONTROLLER, REGISTRY, REVERSE_RESOLVER, RESOLVER, CONTENT_RESOLVER, POP_RULES, STORE_FACTORY, POP_CONTROLLER, POP_RESOLVER, and NAME_ESCROW. Multicall3 is not among them: it is a generic call forwarder rather than a protocol component, and registry membership is a trust signal protocol contracts read. Its address comes from the deployment manifest.
 
+`keys()` lists every key that holds an address, so a client that holds only the registry's address can read the whole set: each key is its ASCII label padded to 32 bytes (`bytes32("registrar")`), and `get(key)` resolves it.
+
 ### Multicall3
 
 Generic arbitrary-target batching helper using the standard Multicall3 interface. It is protocol infrastructure rather than a dotNS-specific authorisation surface: anyone can call it, and each target contract still enforces its own permissions.
@@ -327,7 +413,7 @@ Stores are the per-user storage layer. They exist because two query paths the re
 
 LabelStore is the protocol-managed half. The registrar and the controller set write a label entry once and the slot is permanently locked. The invariant is labels only: every per-name record category (reverse, content, forward address, chat key, device link) goes to a dedicated resolver, and the Store stays the durable per-owner registration ledger. Because entries are append-only, transferring a name writes a fresh entry on the recipient and leaves the sender's locked entry in place, so LabelStore doubles as the address's lifetime-of-ownership ledger while the registry continues to answer for live ownership.
 
-The reason a label needs storing at all is that the chain never sees it. A name is hashed into a node before it reaches any contract, and hashing is one-way: from `joseph.dot` you can always compute the node, but from the node you can never recover the text. Since pricing, classification, and the transfer floor all read the label's length and shape, the string has to be kept deliberately. `LabelStore` is that record, and the only route back from a node to the name it came from.
+The reason a label needs storing at all is that the chain never sees it. A name is hashed into a node before it reaches any contract, and hashing is one-way: from `joseph.dot` you can always compute the node, but from the node you can never recover the text. Since pricing and classification both read the label's length and shape, the string has to be kept deliberately. `LabelStore` is that record, and the only route back from a node to the name it came from.
 
 UserStore is the user-claimed half. The bound owner is the only writer and prior values are snapshotted into a per-key history. It exists so that user-controlled records that do not belong to a name have a home that bills the user's own contract rather than polluting a shared resolver. The labels-only invariant is preserved by the split: nothing user-written ever lands on the protocol-managed side.
 
@@ -337,7 +423,7 @@ Addresses are recorded per network in `deployments/<network>/<chain-id>.json`, a
 
 ### Build and test
 
-Builds and tests are run with Foundry. Fork tests use the local Paseo Asset Hub adapter described in [DEPLOYMENTS.md](./DEPLOYMENTS.md); ordinary unit, fuzz, and invariant tests run against Foundry's in-process EVM.
+Builds and tests are run with Foundry. Fork tests use the local Paseo Asset Hub adapter described in [DEPLOYMENTS.md](./DEPLOYMENTS.md); ordinary unit, fuzz, and invariant tests run against Foundry's in-process EVM. A weekly benchmark measures the critical paths on pallet-revive against live Asset Hub state; see [CONTRIBUTING.md](./CONTRIBUTING.md#pallet-revive-benchmark).
 
 ## Security
 
@@ -356,6 +442,10 @@ The protocol carries a handful of constraints worth knowing before deploying or 
 
 - **Deferred LabelStore deployment** (runtime). See [DotnsPopController](#early-testnet-quirk-labelstore-deployment).
 - **No standalone user-status mapping** (current implementation). See [DotnsPopController](#dotnspopcontroller).
+- **Clearing hides records rather than erasing them** (current implementation). See [Clearing records and subnames](#clearing-records-and-subnames).
+- **Root-written storage refunds deposits nobody paid** (runtime). Releasing, reclaiming or revoking a name governance minted zeroes storage Root wrote, refunding a deposit that was never charged. See [KNOWN_ISSUES.md](./KNOWN_ISSUES.md#4-root-written-storage-refunds-deposits-nobody-paid).
+- **A revoked personhood holder stays registered in the gateway pallet** (gateway pallet). See [Revoking a name](#revoking-a-name) and [KNOWN_ISSUES.md](./KNOWN_ISSUES.md#5-a-revoked-personhood-holder-stays-registered-in-the-gateway-pallet).
+- **A grant strands a reservation queued before it** (current implementation). See [DotnsPopController](#dotnspopcontroller) and [KNOWN_ISSUES.md](./KNOWN_ISSUES.md#6-a-grant-strands-a-reservation-queued-before-it).
 
 ## License
 

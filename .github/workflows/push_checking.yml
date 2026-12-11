@@ -22,14 +22,14 @@ on:
     branches: [master, "dev/**"]
   push:
     branches: [master, "dev/**"]
-    paths: ["contracts/**", "test/**", "**.sol"]
+    paths: ["contracts/**", "test/**", "**.sol", "foundry.toml", "remappings.txt", "foundry.lock", "setup.bash"]
   pull_request_target:
     types: [closed]
 
+# Read-only by default: the jobs that build and test pull-request code install third-party
+# dependencies. Only the jobs that publish reports or remove them are granted write access.
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 concurrency:
   group: tests-${{ github.event.pull_request.number || github.ref }}
@@ -59,28 +59,28 @@ jobs:
             # (about 100 minutes).
             timeout: { pull_request: 60, push: 150 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
 
       - uses: ./.github/actions/setup-foundry
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.2.6"
           no-cache: true
 
       # `openzeppelin-foundry-upgrades` shells out to `npx @openzeppelin/upgrades-core`
       # via `vm.ffi` during tests; bun does not provide `npx`, so install Node here.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "20"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules
           key: bun-${{ hashFiles('bun.lock') }}
@@ -94,9 +94,8 @@ jobs:
       # Forge just recompiles whatever the content hashes say is dirty, so a partial
       # match via `restore-keys` still saves most of a cold `via_ir` build. This has
       # to sit after `bun install`: its postinstall (`setup.bash`) force-reclones
-      # `lib/`'s pinned dependencies and reapplies the OZ patches on top, so hashing
-      # `lib/` any earlier would key the cache off content these steps are about to
-      # replace.
+      # `lib/`'s pinned dependencies, so hashing `lib/` any earlier would key the
+      # cache off content these steps are about to replace.
       #
       # Forge also drops persisted fuzz/invariant/test failure state under
       # `cache/fuzz`, `cache/invariant`, and `cache/test-failures`, and replays it
@@ -104,7 +103,7 @@ jobs:
       # `[profile.ci.invariant]` comment). That state is cleared below, both before
       # this job's `forge test` runs and again right before the job ends, so it
       # never rides along in what gets restored or saved here.
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             cache
@@ -180,7 +179,7 @@ jobs:
             [ -f "$f" ] && cp "$f" "shard/$f"
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: test-shard-${{ matrix.kind.id }}
@@ -208,7 +207,7 @@ jobs:
     outputs:
       has_fork: ${{ steps.detect.outputs.has_fork }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: detect
         run: |
           if ls test/fork/*.t.sol > /dev/null 2>&1; then
@@ -225,26 +224,26 @@ jobs:
     # suite in a job of its own, separate from the matrix test runners.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
 
       - uses: ./.github/actions/setup-foundry
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.2.6"
           no-cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "20"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules
           key: bun-${{ hashFiles('bun.lock') }}
@@ -304,7 +303,7 @@ jobs:
             "${{ steps.fork.outputs.result || 'Failed' }}" > forkshard/result.txt
           [ -f fork.log ] && cp fork.log forkshard/fork.log || true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: test-shard-fork
@@ -321,10 +320,14 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: test-artifacts
           pattern: test-shard-*
@@ -358,7 +361,7 @@ jobs:
           fi
 
       - name: Update PR comment
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           RUN_ID: ${{ github.run_id }}
           REPO: ${{ github.repository }}
@@ -420,12 +423,12 @@ jobs:
               }
             }
 
-            const order = ['4naly3er Analysis', 'Slither Analysis', 'Contract Tests (Unit + Fuzz)', 'Contract Tests (Invariant)', 'Upgrade Fork Tests', 'Gas Report', 'Coverage', 'Documentation', 'Format & Lint', 'File Validation', 'Deploy Contracts', 'PR Title', 'Labels'];
+            const order = ['Slither Analysis', 'Contract Tests (Unit + Fuzz)', 'Contract Tests (Invariant)', 'Upgrade Fork Tests', 'Gas Report', 'Coverage', 'Documentation', 'Format & Lint', 'File Validation', 'Deploy Contracts', 'PR Title', 'Labels'];
             const sortedKeys = Object.keys(rows).sort((a, b) => (order.indexOf(a) === -1 ? 999 : order.indexOf(a)) - (order.indexOf(b) === -1 ? 999 : order.indexOf(b)));
             let table = `| Check | Result |\n|:------|:-------|\n`;
             for (const key of sortedKeys) table += `| ${key} | ${rows[key]} |\n`;
 
-            const detailsOrder = ['4naly3er Analysis', 'Slither Analysis', 'Contract Tests (Unit + Fuzz)', 'Contract Tests (Invariant)', 'Gas Report', 'Coverage'];
+            const detailsOrder = ['Slither Analysis', 'Contract Tests (Unit + Fuzz)', 'Contract Tests (Invariant)', 'Gas Report', 'Coverage'];
             const sortedDetails = Object.keys(existingDetails).sort((a, b) => (detailsOrder.indexOf(a) === -1 ? 999 : detailsOrder.indexOf(a)) - (detailsOrder.indexOf(b) === -1 ? 999 : detailsOrder.indexOf(b)));
             let body = `${marker}\n## CI Summary\n\n${table}`;
             if (sortedDetails.length > 0) body += `\n${detailsMarker}\n\n---\n\n${sortedDetails.map(k => existingDetails[k]).join('\n\n')}`;
@@ -445,8 +448,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: github.event.action == 'closed'
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: gh-pages
           fetch-depth: 0

@@ -24,7 +24,8 @@ contract DotnsRegistryInvariantTest is BaseDotns {
             dotnsRegistry,
             dotnsRegistrar,
             popRules,
-            protocolRegistry.tldNode()
+            protocolRegistry.tldNode(),
+            dotnsResolver
         );
 
         vm.deal(address(handler), 1000 ether);
@@ -37,12 +38,18 @@ contract DotnsRegistryInvariantTest is BaseDotns {
         handler.addActor(alice, IPopRules.PopStatus.Personhood);
 
         targetContract(address(handler));
+        // Actors are fixed above; a fuzzed addActor would add zero, contract, duplicate or
+        // unfunded actors whose calls only revert.
+        bytes4[] memory setupOnly = new bytes4[](1);
+        setupOnly[0] = handler.addActor.selector;
+        excludeSelector(FuzzSelector({addr: address(handler), selectors: setupOnly}));
 
         excludeContract(address(dotnsRegistrarController));
         excludeContract(address(dotnsRegistry));
         excludeContract(address(dotnsRegistrar));
         excludeContract(address(popRules));
         excludeContract(address(storeFactory));
+        excludeContract(address(dotnsResolver));
 
         _seedCoverage();
     }
@@ -59,6 +66,23 @@ contract DotnsRegistryInvariantTest is BaseDotns {
             if (handler.dottedSubLabelAttempts() > 0 && handler.subnodeCount() > 0) break;
             handler.registerAndCreateSubnode(seed, seed, seed);
         }
+
+        // A nested subnode with a record, and a cleared subtree, so every run starts with both a
+        // live chain and a cleared one in front of the invariants, whatever the fuzzer calls.
+        uint256 before = handler.subnodeCount();
+        for (uint256 seed; seed < 64 && handler.subnodeCount() == before; ++seed) {
+            handler.createNestedSubnode(0, seed, seed);
+        }
+        assertGt(handler.subnodeCount(), before, "seeding created no nested subnode");
+        handler.writeAddress(before, 1);
+
+        before = handler.subnodeCount();
+        for (uint256 seed; seed < 64 && handler.subnodeCount() == before; ++seed) {
+            handler.registerAndCreateSubnode(seed, seed + 1, seed);
+        }
+        assertGt(handler.subnodeCount(), before, "seeding created no subnode to clear");
+        handler.writeAddress(before, 2);
+        handler.clearBaseSubnames(handler.getRegisteredLabels().length - 1);
     }
 
     /// @notice Fails the run if the campaign never created a subnode or never offered a dotted
@@ -114,14 +138,10 @@ contract DotnsRegistryInvariantTest is BaseDotns {
         for (uint256 i; i < subnodes.length; ++i) {
             bytes32 parentNode = parents[i];
 
-            // Get current parent owner via ERC721
-            uint256 tokenId = uint256(parentNode);
-            address parentOwner;
-            try dotnsRegistrar.ownerOf(tokenId) returns (address o) {
-                parentOwner = o;
-            } catch {
-                continue;
-            }
+            // A nested subnode's parent is a subnode, not a token, so only second-level parents
+            // are checked here. No handler action burns a name, so each of those has an owner.
+            if (!dotnsRegistrar.exists(uint256(parentNode))) continue;
+            address parentOwner = dotnsRegistrar.ownerOf(uint256(parentNode));
 
             // Find the parent label
             string[] memory labels = handler.getRegisteredLabels();
@@ -133,7 +153,7 @@ contract DotnsRegistryInvariantTest is BaseDotns {
                     break;
                 }
             }
-            if (bytes(parentLabel).length == 0) continue;
+            assertTrue(bytes(parentLabel).length != 0, "subnode parent is not a registered label");
 
             // Parent should be able to reassign
             IDotnsRegistry.SubnodeRecord memory record = IDotnsRegistry.SubnodeRecord({
@@ -155,24 +175,52 @@ contract DotnsRegistryInvariantTest is BaseDotns {
         }
     }
 
-    /// @notice The registry's recorded subnode owner must equal the handler's tracked owner
-    ///         for every subnode created during the run.
+    /// @notice A subnode that resolves reports the tracked owner, who is authorised for it; a
+    ///         subnode cleared from above, or deleted, reports no owner and authorises nobody.
     function invariant_subnode_owner_authorized() public view {
         bytes32[] memory subnodes = handler.getSubnodeHashes();
         address[] memory owners = handler.getSubnodeOwners();
 
         for (uint256 i; i < subnodes.length; ++i) {
-            address currentOwner = dotnsRegistry.owner(subnodes[i]);
-            assertEq(currentOwner, owners[i], "Registry owner must match tracked owner");
+            bool live = handler.isLive(i);
+            assertEq(
+                dotnsRegistry.owner(subnodes[i]),
+                live ? owners[i] : address(0),
+                "registry owner must match the model"
+            );
+            assertEq(
+                dotnsRegistry.isAuthorised(subnodes[i], owners[i]),
+                live,
+                "only a subnode that resolves carries authority"
+            );
         }
     }
 
-    /// @notice Once a subnode has been created it must always report `recordExists() == true`.
-    function invariant_subnodes_always_exist() public view {
+    /// @notice A subnode exists exactly while nothing above it has been cleared or deleted since
+    ///         it was created.
+    function invariant_subnodes_exist_exactly_while_live() public view {
         bytes32[] memory subnodes = handler.getSubnodeHashes();
 
         for (uint256 i; i < subnodes.length; ++i) {
-            assertTrue(dotnsRegistry.recordExists(subnodes[i]), "Subnode must exist after creation");
+            assertEq(
+                dotnsRegistry.recordExists(subnodes[i]),
+                handler.isLive(i),
+                "subnode existence must match the model"
+            );
+        }
+    }
+
+    /// @notice A subnode's address record reads as written while the subnode resolves and its
+    ///         records were not cleared, and as unset otherwise, at every depth.
+    function invariant_address_records_follow_clears() public view {
+        bytes32[] memory subnodes = handler.getSubnodeHashes();
+
+        for (uint256 i; i < subnodes.length; ++i) {
+            assertEq(
+                dotnsResolver.addressOf(subnodes[i]),
+                handler.expectedAddressAt(i),
+                "address record must match the model"
+            );
         }
     }
 }

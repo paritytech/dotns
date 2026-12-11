@@ -5,7 +5,6 @@ import {BaseDotns, IDotnsRegistrarController} from "../../base/BaseDotns.t.sol";
 
 import {IPopRules} from "../../../contracts/pop/IPopRules.sol";
 import {IDotnsNameEscrow} from "../../../contracts/escrow/IDotnsNameEscrow.sol";
-import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
 import {AcceptingReceiver} from "../../helpers/AcceptingReceiver.sol";
 import {RegistrationProbe} from "../../helpers/RegistrationProbe.sol";
@@ -75,7 +74,7 @@ contract DotnsRegistrarControllerLifecycleTest is BaseDotns {
         assertFalse(isReserved, "no base name reserved by either registration");
     }
 
-    function test_register_cross_payer_charges_max_not_sum_of_price_and_reach() public {
+    function test_register_cross_payer_charges_only_the_owner_price() public {
         string memory label = NOSTATUS_LABEL_A;
         address payer = leonardo;
         address nameOwner = ed;
@@ -84,11 +83,7 @@ contract DotnsRegistrarControllerLifecycleTest is BaseDotns {
         _grantNoStatus(nameOwner);
 
         uint256 ownerPrice = popRules.priceWithoutCheck(label, nameOwner).price;
-        uint256 friction = popRules.transferFloor(label, payer, nameOwner);
         assertGt(ownerPrice, 0, "scenario requires non-zero owner price");
-        assertGt(friction, 0, "scenario requires non-zero payer-to-owner friction");
-
-        uint256 expectedCharge = ownerPrice > friction ? ownerPrice : friction;
 
         IDotnsRegistrarController.Registration memory registration =
             IDotnsRegistrarController.Registration({
@@ -105,21 +100,20 @@ contract DotnsRegistrarControllerLifecycleTest is BaseDotns {
         dotnsRegistrarController.commit(commitment);
         vm.warp(block.timestamp + dotnsRegistrarController.minCommitmentAge() + 1);
 
-        uint256 protocolFeesBefore = dotnsNameEscrow.protocolFees();
+        uint256 payerBalanceBefore = payer.balance;
 
+        // Overpay so any extra charge on top of the owner price would show up in the debit.
         vm.prank(payer);
-        dotnsRegistrarController.register{value: expectedCharge}(registration);
+        dotnsRegistrarController.register{value: ownerPrice * 2}(registration);
 
-        // Cross-payer charge is the name's own curve price. The whole charge routes to protocol
-        // fees; the refundable deposit branch is reserved for direct registrants.
         assertEq(
-            dotnsNameEscrow.protocolFees() - protocolFeesBefore,
-            expectedCharge,
-            "cross-payer must credit the name's own curve price to protocol fees"
+            payerBalanceBefore - payer.balance,
+            ownerPrice,
+            "a payer above the owner's tier is charged only the owner price"
         );
     }
 
-    function test_revert_register_cross_payer_when_msg_value_below_max_of_price_and_reach() public {
+    function test_revert_register_cross_payer_when_msg_value_below_price() public {
         string memory label = NOSTATUS_LABEL_A;
         address payer = leonardo;
         address nameOwner = ed;
@@ -128,11 +122,7 @@ contract DotnsRegistrarControllerLifecycleTest is BaseDotns {
         _grantNoStatus(nameOwner);
 
         uint256 ownerPrice = popRules.priceWithoutCheck(label, nameOwner).price;
-        uint256 friction = popRules.transferFloor(label, payer, nameOwner);
         assertGt(ownerPrice, 0);
-        assertGt(friction, 0);
-
-        uint256 expectedCharge = ownerPrice > friction ? ownerPrice : friction;
 
         IDotnsRegistrarController.Registration memory registration =
             IDotnsRegistrarController.Registration({
@@ -151,10 +141,10 @@ contract DotnsRegistrarControllerLifecycleTest is BaseDotns {
 
         vm.prank(payer);
         vm.expectRevert(IDotnsRegistrarController.InsufficientValue.selector);
-        dotnsRegistrarController.register{value: expectedCharge - 1}(registration);
+        dotnsRegistrarController.register{value: ownerPrice - 1}(registration);
     }
 
-    function test_register_cross_payer_routes_owner_price_to_protocol_fees() public {
+    function test_register_cross_payer_locks_the_price_as_the_owner_deposit() public {
         string memory label = NOSTATUS_LABEL_A;
         address payer = leonardo;
         address nameOwner = ed;
@@ -180,7 +170,7 @@ contract DotnsRegistrarControllerLifecycleTest is BaseDotns {
         dotnsRegistrarController.commit(commitment);
         vm.warp(block.timestamp + dotnsRegistrarController.minCommitmentAge() + 1);
 
-        uint256 protocolFeesBefore = dotnsNameEscrow.protocolFees();
+        uint256 reservesBefore = dotnsNameEscrow.reserves(address(0));
 
         vm.prank(payer);
         dotnsRegistrarController.register{value: ownerPrice}(registration);
@@ -189,11 +179,12 @@ contract DotnsRegistrarControllerLifecycleTest is BaseDotns {
         IDotnsNameEscrow.ReleasePosition memory position =
             dotnsNameEscrow.getReleasePosition(tokenId);
 
-        assertEq(position.amount, 0, "cross-payer must not seed a refundable position");
+        assertEq(position.recipient, nameOwner, "the owner holds the position");
+        assertEq(position.amount, ownerPrice, "the price is the owner's refundable deposit");
         assertEq(
-            dotnsNameEscrow.protocolFees() - protocolFeesBefore,
+            dotnsNameEscrow.reserves(address(0)) - reservesBefore,
             ownerPrice,
-            "cross-payer price must accrue to protocol fees"
+            "the deposit is reserved for the owner's refund"
         );
     }
 
@@ -239,7 +230,9 @@ contract DotnsRegistrarControllerLifecycleTest is BaseDotns {
         assertEq(atRelease.recipient, nameOwner, "release recipient must be the registrant");
     }
 
-    function test_register_reclaim_state_consistent_during_safe_transfer_callback() public {
+    /// @dev Reclaim moves the name like the mint does, without the ERC-721 receiver callback, so
+    ///      the new owner gets no call while the registration is still in progress.
+    function test_register_reclaim_hands_over_the_name_without_the_receiver_callback() public {
         string memory label = NOSTATUS_LABEL_A;
 
         _register(label, ed, IPopRules.PopStatus.NoStatus);
@@ -278,19 +271,10 @@ contract DotnsRegistrarControllerLifecycleTest is BaseDotns {
         vm.prank(address(probe));
         dotnsRegistrarController.register{value: ownerPrice}(registration);
 
-        assertTrue(probe.callbackFired(), "reclaim must run through onERC721Received");
-        bytes32 node = bytes32(tokenId);
-        assertEq(
-            probe.observedRegistryOwner(),
-            address(probe),
-            "registry owner must resolve to the new owner during the callback"
-        );
-        assertEq(
-            probe.observedReverseName(),
-            string.concat(label, ".dot"),
-            "reverse record must be wired before custody moves"
-        );
-        assertEq(dotnsRegistry.owner(node), address(probe));
+        assertFalse(probe.callbackFired(), "reclaim must not call onERC721Received");
+        assertEq(dotnsRegistrar.ownerOf(tokenId), address(probe));
+        assertEq(dotnsRegistry.owner(bytes32(tokenId)), address(probe));
+        assertEq(dotnsReverseResolver.nameOf(address(probe)), string.concat(label, ".dot"));
     }
 
     function test_revert_registerreserved_for_already_seeded_label() public {
@@ -492,6 +476,56 @@ contract DotnsRegistrarControllerLifecycleTest is BaseDotns {
             overpayment,
             "rejected push must fall back to the pull-payment ledger"
         );
+
+        // The contract rejects value, so it collects the credit at an address that accepts it.
+        vm.prank(address(receiver));
+        vm.expectRevert(abi.encodeWithSelector(IDotnsNameEscrow.RefundFailed.selector, 0));
+        dotnsNameEscrow.claimWithdrawal();
+
+        uint256 edBalanceBefore = ed.balance;
+        vm.prank(address(receiver));
+        dotnsNameEscrow.claimWithdrawalTo(ed);
+        assertEq(ed.balance, edBalanceBefore + overpayment, "the credit reaches the named address");
+        assertEq(dotnsNameEscrow.pendingWithdrawal(address(receiver)), 0, "the credit is spent");
+    }
+
+    /// @dev A payer that cannot take the refund, such as a forwarder anyone can call, would
+    ///      otherwise hold a credit any of its callers could claim. The credit follows the deposit
+    ///      to the owner.
+    function test_register_overpayment_a_payer_rejects_is_credited_to_the_owner() public {
+        string memory label = NOSTATUS_LABEL_B;
+
+        RefundRejecter payer = new RefundRejecter();
+        vm.deal(address(payer), DEFAULT_BALANCE);
+        _grantNoStatus(address(payer));
+        _grantNoStatus(leonardo);
+
+        IDotnsRegistrarController.Registration memory registration =
+            IDotnsRegistrarController.Registration({
+                label: label,
+                owner: leonardo,
+                secret: keccak256("forwarded-overpay"),
+                reserved: false,
+                maxPrice: type(uint256).max,
+                pricingVersion: popRules.pricingVersion()
+            });
+        bytes32 commitment = dotnsRegistrarController.makeCommitment(registration);
+        vm.prank(address(payer));
+        dotnsRegistrarController.commit(commitment);
+        vm.warp(block.timestamp + dotnsRegistrarController.minCommitmentAge() + 1);
+
+        uint256 price = popRules.priceWithCheck(label, leonardo).price;
+        uint256 overpayment = 1 ether;
+
+        vm.expectEmit(true, false, false, true, address(dotnsNameEscrow));
+        emit IDotnsNameEscrow.OverpaymentRefunded(leonardo, overpayment);
+
+        vm.prank(address(payer));
+        dotnsRegistrarController.register{value: price + overpayment}(registration);
+
+        assertEq(dotnsRegistrar.ownerOf(_tokenIdForLabel(label)), leonardo);
+        assertEq(dotnsNameEscrow.pendingWithdrawal(leonardo), overpayment, "the owner holds it");
+        assertEq(dotnsNameEscrow.pendingWithdrawal(address(payer)), 0, "the payer holds nothing");
     }
 
     function test_register_overpayment_reentrant_attacker_falls_back_to_ledger() public {
@@ -551,7 +585,9 @@ contract DotnsRegistrarControllerLifecycleTest is BaseDotns {
         );
     }
 
-    function test_revert_register_on_reentry_from_onerc721received() public {
+    /// @dev A receiver armed to re-enter `register` from `onERC721Received` never gets the call,
+    ///      so the reclaim completes and the armed registration never runs.
+    function test_register_reclaim_gives_a_receiver_no_callback_to_reenter() public {
         string memory label = NOSTATUS_LABEL_A;
 
         _register(label, ed, IPopRules.PopStatus.NoStatus);
@@ -602,7 +638,11 @@ contract DotnsRegistrarControllerLifecycleTest is BaseDotns {
         uint256 outerPrice = popRules.priceWithCheck(label, address(attacker)).price;
 
         vm.prank(address(attacker));
-        vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
         dotnsRegistrarController.register{value: outerPrice}(outer);
+
+        assertEq(dotnsRegistrar.ownerOf(tokenId), address(attacker));
+        assertFalse(
+            dotnsRegistrar.exists(_tokenIdForLabel(replayLabel)), "the armed replay never ran"
+        );
     }
 }
