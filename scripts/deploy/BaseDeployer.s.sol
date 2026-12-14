@@ -27,6 +27,10 @@ import {DeploymentNetwork} from "./DeploymentNetwork.sol";
 ///      without skipping any OZ check.
 /// @custom:security-contact admin@parity.io
 abstract contract BaseDeployer is Script {
+    /// @notice Codehash of the CREATE3 factory Paseo Asset Hub Next runs.
+    bytes32 internal constant PASEO_FACTORY_CODEHASH =
+        0xcc57cdf60c4ab053bf6d5f35c516fb8d33dac07eb8f3fbf0a739bc68e36d208e;
+
     /// @notice JSON object key used internally by the `vm.serializeAddress`
     ///         helper. The value is arbitrary; it only has to be stable across
     ///         successive calls within the same run.
@@ -401,9 +405,34 @@ abstract contract BaseDeployer is Script {
         internal
         returns (address deployed)
     {
+        deployed = _broadcastDeployCreate3(
+            owner, artefact, constructorData, label, _create3Salt(label, "contract")
+        );
+    }
+
+    /// @notice Deploys a non-upgradeable contract with CREATE3 at an explicit salt in a broadcast
+    ///         scope, labels it, and records it in the manifest.
+    /// @dev For a contract whose default salt is already spent on the target network, so its
+    ///      replacement needs an address of its own.
+    /// @param owner Broadcasting account.
+    /// @param artefact Fully-qualified artefact name.
+    /// @param constructorData ABI-encoded constructor arguments.
+    /// @param label Trace / manifest identifier.
+    /// @param salt CREATE3 salt to deploy at.
+    /// @return deployed Address of the deployed contract.
+    function _broadcastDeployCreate3(
+        address owner,
+        string memory artefact,
+        bytes memory constructorData,
+        string memory label,
+        bytes32 salt
+    )
+        internal
+        returns (address deployed)
+    {
         vm.startBroadcast(owner);
         _activeBroadcaster = owner;
-        (deployed,) = _deployCreate3(artefact, constructorData, _create3Salt(label, "contract"));
+        (deployed,) = _deployCreate3(artefact, constructorData, salt);
         _activeBroadcaster = address(0);
         vm.stopBroadcast();
         vm.label(deployed, label);
@@ -482,7 +511,7 @@ abstract contract BaseDeployer is Script {
         // Any contract can sit at a configured address; only the genuine factory derives the
         // addresses this pipeline predicts and deploys to.
         require(
-            factory.codehash == Create3FactoryCode.RUNTIME_CODEHASH,
+            _isFactoryCode(factory.codehash),
             "Create3Factory: code at factory address is not the canonical factory code"
         );
         _setCreate3Factory(factory);
@@ -905,10 +934,21 @@ abstract contract BaseDeployer is Script {
         }
         require(factoryAddress.code.length != 0, "Create3Factory: no code");
         require(
-            factoryAddress.codehash == Create3FactoryCode.RUNTIME_CODEHASH,
+            _isFactoryCode(factoryAddress.codehash),
             "Create3Factory: not the canonical factory code"
         );
         factory = Create3Factory(payable(factoryAddress));
+    }
+
+    /// @notice Whether `codehash` is the code of a genuine CREATE3 factory.
+    /// @dev Paseo Asset Hub Next's factory predates the canonical code. It is the same build
+    ///      apart from the compiler metadata, so its codehash is accepted next to the canonical
+    ///      one.
+    /// @param codehash Codehash of the contract at the factory address.
+    /// @return genuine True for the canonical factory code and for Paseo Asset Hub Next's.
+    function _isFactoryCode(bytes32 codehash) internal pure returns (bool genuine) {
+        genuine =
+            codehash == Create3FactoryCode.RUNTIME_CODEHASH || codehash == PASEO_FACTORY_CODEHASH;
     }
 
     /// @notice Derives the CREATE3 salt for one manifest label and deploy kind.

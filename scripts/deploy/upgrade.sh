@@ -21,6 +21,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 SCRIPT="${SCRIPT:?set SCRIPT to the name of an upgrade script in scripts/deploy}"
+UPGRADE_SCRIPT_GAS_LIMIT=1000000000000
 
 # shellcheck source=scripts/deploy/_account.sh
 . "$(dirname "$0")/_account.sh"
@@ -30,5 +31,16 @@ SCRIPT="${SCRIPT:?set SCRIPT to the name of an upgrade script in scripts/deploy}
 if [ -n "${DEPLOYMENT_NETWORK:-}" ]; then
   export DEPLOYMENT_NETWORK
 fi
+
+# A step that upgrades many proxies loads every artefact it validates into memory, and memory
+# expansion gas is quadratic, so its simulation runs past the limit the deploy pipeline uses.
+# The limit bounds the script's own execution only: each broadcast transaction is estimated
+# on its own.
+export FOUNDRY_BLOCK_GAS_LIMIT="$UPGRADE_SCRIPT_GAS_LIMIT"
+for i in "${!FORGE_DEPLOY_ARGS[@]}"; do
+  if [ "${FORGE_DEPLOY_ARGS[$i]}" = "--gas-limit" ]; then
+    FORGE_DEPLOY_ARGS[i + 1]="$UPGRADE_SCRIPT_GAS_LIMIT"
+  fi
+done
 
 forge script "scripts/deploy/${SCRIPT}.s.sol:${SCRIPT}" "${FORGE_DEPLOY_ARGS[@]}" -vvvvv

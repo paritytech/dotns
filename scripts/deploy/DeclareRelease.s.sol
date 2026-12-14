@@ -50,7 +50,7 @@ contract DeclareRelease is WireDeployments {
 
         initDeployment(networkFolder(), vm.toString(block.chainid));
 
-        Addresses memory addr = _loadAddresses();
+        Addresses memory addr = _manifestAddresses();
 
         _requireKeysMatchManifest(addr);
         _wireMissingKeys(owner, addr);
@@ -61,14 +61,21 @@ contract DeclareRelease is WireDeployments {
         console.log("=== DeclareRelease complete ===");
     }
 
+    /// @notice The addresses the declaration is made about.
+    /// @dev Read from the manifest on disk. A fork test that moves a contract without writing
+    ///      the manifest overrides it.
+    /// @return addr Deployment addresses.
+    function _manifestAddresses() internal view virtual returns (Addresses memory addr) {
+        addr = _loadAddresses();
+    }
+
     /// @notice Sets any registry key that is still unset, and leaves the rest alone.
     /// @dev A network wired before a key existed carries a hole that a fresh deploy never has,
     ///      and `_verifyDeployment` fails on it at the last step of an upgrade, after every swap
-    ///      has already been broadcast. Paseo Asset Hub Next has exactly one: `protocolRegistry`,
-    ///      the registry's self-reference, which resolves to the zero address there. The key
-    ///      exists so the registry's own implementation has a declared codehash to drift from;
-    ///      consumers bootstrap from the manifest address, so nothing is broken by its absence
-    ///      until something tries to declare against it.
+    ///      has already been broadcast. `protocolRegistry`, the registry's self-reference, is the
+    ///      usual one: it exists so the registry's own implementation has a declared codehash to
+    ///      drift from, and consumers bootstrap from the manifest address, so nothing is broken
+    ///      by its absence until something tries to declare against it.
     ///
     ///      Only unset keys are written. A key pointing somewhere unexpected never reaches this
     ///      function: `_requireKeysMatchManifest` reverts on it first. That is drift, and

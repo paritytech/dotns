@@ -55,6 +55,12 @@ forge clean
 echo "fork-tests: verifying snapshots against deployed bytecode"
 scripts/shell/verify-snapshots.sh
 
+# A campaign test runs every step on one fork, and each step loads the artefacts it validates
+# into memory. Memory expansion gas is quadratic, so the suite needs more than the limit
+# foundry.toml gives the unit tests.
+export FOUNDRY_GAS_LIMIT=1000000000000
+export FOUNDRY_BLOCK_GAS_LIMIT=1000000000000
+
 echo "fork-tests: running test/fork/** against $RPC_URL"
 forge test --match-path 'test/fork/**' "${@:--vvv}"
 

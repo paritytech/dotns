@@ -13,8 +13,8 @@ name: Paseo Upgrade Step
 # The gate is the `testnet-upgrades` environment: every run pauses until a required reviewer
 # approves it, whoever added the label. The label is the request; the approval is the decision.
 # Labels are also how retries work: the job removes its label when it finishes, so re-adding it
-# re-runs the step. Re-running one that already landed is harmless: a single-proxy upgrade swaps
-# in the same code again, and the other steps skip what is already on chain.
+# re-runs the step. Re-running one that already landed is harmless: every step skips what is
+# already on chain.
 #
 # Key handling. Every step signs with `DOTNS_ADMIN_KEY` from the `testnet-upgrades`
 # environment, the owner of every proxy and of the protocol registry. Runner logs on this public
@@ -57,15 +57,34 @@ jobs:
           # Each step names the contracts it upgrades, whose snapshots are checked against the
           # chain right before it broadcasts. Steps that upgrade no proxy name none. Each campaign
           # adds its own steps here, next to its runbook.
+          # A rollback label runs `RollbackProxy` on the proxy it names, and checks no snapshot:
+          # the proxy has moved past its snapshot by then.
+          ROLLBACK_PROXY=""
+          # Set for the step that upgrades DotnsPopController, which needs a gateway pallet that calls
+          # its current entrypoints and dispatches straight to it.
+          CHECK_GATEWAY=""
           case "$SCRIPT" in
-            DeclareRelease) SUBJECTS="" ;;
+            UpgradeFollowers)
+              SUBJECTS="DotnsRegistry DotnsResolver DotnsContentResolver DotnsReverseResolver DotnsPopResolver StoreFactory PopRules DotnsNameWhitelist DotnsRegistrar DotnsNameEscrow DotnsRegistrarController DotnsPopController"
+              CHECK_GATEWAY="true"
+              ;;
+            UpgradeStoreBeacons) SUBJECTS="LabelStore UserStore" ;;
+            UpgradeProtocolRegistry) SUBJECTS="DotnsProtocolRegistry" ;;
+            MigrateCostModelRegistry|DeclareRelease|RenounceBootstrapOwner) SUBJECTS="" ;;
+            Rollback*)
+              ROLLBACK_PROXY="${SCRIPT#Rollback}"
+              SCRIPT="RollbackProxy"
+              SUBJECTS=""
+              ;;
             *)
-              echo "::error::'$SCRIPT' is not a runbook step of this campaign"
+              echo "::error::'$SCRIPT' is not a runbook step; see docs/PASEO-V201-RUNBOOK.md"
               exit 1
               ;;
           esac
           echo "script=$SCRIPT" >> "$GITHUB_OUTPUT"
           echo "subjects=$SUBJECTS" >> "$GITHUB_OUTPUT"
+          echo "rollback_proxy=$ROLLBACK_PROXY" >> "$GITHUB_OUTPUT"
+          echo "check_gateway=$CHECK_GATEWAY" >> "$GITHUB_OUTPUT"
 
       # The head commit, not the merge ref. A pull_request checkout defaults to the PR merged
       # into its base, and master merged into this branch is not the code that was reviewed or
@@ -101,6 +120,11 @@ jobs:
           SNAPSHOT_SUBJECTS: ${{ steps.step.outputs.subjects }}
         run: scripts/shell/verify-snapshots.sh
 
+      # Runtime storage, read from a node directly: the adapter serves contract state only.
+      - name: Check the gateway pallet is ready for DotnsPopController
+        if: steps.step.outputs.check_gateway == 'true'
+        run: scripts/shell/check-gateway.sh
+
       - name: Broadcast ${{ steps.step.outputs.script }}
         env:
           SCRIPT: ${{ steps.step.outputs.script }}
@@ -111,8 +135,12 @@ jobs:
           # log line should print even throwaway credentials in cleartext.
           ACCOUNT_PASSWORD: testnet-upgrades-run-${{ github.run_id }}
           # Step parameter, configured as an environment variable on `testnet-upgrades`: the
-          # release tag `DeclareRelease` declares.
+          # release tag `DeclareRelease` declares and `RenounceBootstrapOwner` requires.
           DOTNS_RELEASE_TAG: ${{ vars.DOTNS_RELEASE_TAG }}
+          # The TLD this network's registry holds, which `DeclareRelease` verifies.
+          DOTNS_TLD: paseo
+          # Manifest label of the proxy a rollback label names; empty for every other step.
+          ROLLBACK_PROXY: ${{ steps.step.outputs.rollback_proxy }}
         run: |
           set -euo pipefail
           echo "::add-mask::$ACCOUNT_PASSWORD"

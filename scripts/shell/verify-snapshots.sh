@@ -17,6 +17,15 @@ set -euo pipefail
 # address, and the trailing CBOR metadata, which encodes compiler and source hashes.
 # Everything else must match byte for byte.
 #
+# A contract that deploys other contracts embeds their creation code, and each embedded
+# contract carries its own metadata hash. Where the embedded contract is itself a snapshot,
+# that hash differs for the same reason the trailing one does, so the hash of every embedded
+# metadata section is masked too. The embedded code around it is still compared.
+#
+# A contract recorded in the manifest under its own name is compared through its proxy. A
+# beacon-backed store has no proxy of its own: the manifest records `<Name>Beacon`, and the
+# snapshot is compared with what that beacon's `implementation()` returns.
+#
 # Usage:
 #   scripts/shell/verify-snapshots.sh                        # against RPC_URL
 #   RPC_URL=https://eth-rpc-paseo-next.polkadot.io ...
@@ -58,13 +67,17 @@ echo "verify-snapshots: $manifest against $RPC_URL (chain $chain_id)"
 forge build >/dev/null
 
 RPC_URL="$RPC_URL" MANIFEST="$manifest" SNAPSHOT_SUBJECTS="${SNAPSHOT_SUBJECTS:-}" python3 - "${snapshots[@]}" <<'PY'
-import json, os, sys, time, urllib.request
+import json, os, re, sys, time, urllib.request
 
 RPC = os.environ["RPC_URL"]
 manifest = json.load(open(os.environ["MANIFEST"]))
 only = set(os.environ["SNAPSHOT_SUBJECTS"].split())
 # EIP-1967 implementation slot.
 SLOT = "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc"
+# Selector of `implementation()` on an upgradeable beacon.
+BEACON_IMPLEMENTATION = "0x5c60da1b"
+# A metadata section as solc emits it: the IPFS hash of the metadata, then the compiler version.
+METADATA = re.compile(rb"(\xa2\x64ipfs\x58\x22\x12\x20).{32}(\x64solc\x43.{3}\x00\x33)", re.DOTALL)
 
 
 def rpc(method, params):
@@ -96,8 +109,21 @@ def strip_metadata(code):
     return bytes(code[: -(int.from_bytes(code[-2:], "big") + 2)])
 
 
+def mask_metadata_hashes(code):
+    """`code` with the hash of every metadata section zeroed, embedded ones included."""
+    return METADATA.sub(lambda m: m.group(1) + b"\0" * 32 + m.group(2), bytes(code))
+
+
 def deployed(name):
-    """Runtime code behind `name`: the implementation if it is a proxy, else the account."""
+    """Runtime code behind `name`: the implementation if it is a proxy, else the account.
+
+    A name the manifest records only as `<name>Beacon` resolves through the beacon.
+    """
+    if name not in manifest:
+        beacon = manifest[name + "Beacon"]
+        impl = rpc("eth_call", [{"to": beacon, "data": BEACON_IMPLEMENTATION}, "latest"])
+        impl = "0x" + impl[-40:]
+        return impl, bytes.fromhex((rpc("eth_getCode", [impl, "latest"]) or "0x")[2:])
     addr = manifest[name]
     impl = rpc("eth_getStorageAt", [addr, SLOT, "latest"])
     impl = "0x" + impl[-40:]
@@ -118,6 +144,7 @@ def matches(art, live):
             start, length = r["start"], r["length"]
             built[start:start + length] = b"\0" * length
             live[start:start + length] = b"\0" * length
+    built, live = mask_metadata_hashes(built), mask_metadata_hashes(live)
     return strip_metadata(built) == strip_metadata(live)
 
 
@@ -125,7 +152,7 @@ failures, checked, skipped, upgraded = [], 0, [], 0
 for path in sys.argv[1:]:
     snapshot = os.path.basename(path)[:-4]          # DotnsRegistryOld
     subject = snapshot[:-3]                          # DotnsRegistry
-    if subject not in manifest:
+    if subject not in manifest and subject + "Beacon" not in manifest:
         # Interfaces, libraries and helper snapshots have no deployed counterpart of
         # their own; they are pulled in so the contract snapshots compile.
         skipped.append(snapshot)
