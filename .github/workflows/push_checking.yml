@@ -263,6 +263,11 @@ jobs:
         env:
           FOUNDRY_DISABLE_NIGHTLY_WARNING: "1"
           FOUNDRY_PROFILE: "ci"
+          # A campaign test runs every step on one fork, and each step loads the artefacts it
+          # validates into memory. Memory expansion gas is quadratic, so the suite needs more
+          # than the limit foundry.toml gives the unit tests. `fork-tests.sh` sets the same.
+          FOUNDRY_GAS_LIMIT: "1000000000000"
+          FOUNDRY_BLOCK_GAS_LIMIT: "1000000000000"
         run: |
           set +e
           # A clean build-info keeps the OZ upgrade validator (vm.ffi) from reading

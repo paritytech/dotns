@@ -128,9 +128,11 @@ jobs:
           # Each one runs hundreds of random call sequences and coverage slows every
           # call, so together they kept this job running for hours. The test workflow
           # still runs them on every pull request; this report covers unit and fuzz
-          # tests only.
+          # tests only. The fork suite is left out too: it needs the ETH-RPC adapter, which
+          # only the Upgrade Fork Tests job starts.
           forge coverage --ir-minimum --report summary \
             --no-match-contract Invariant \
+            --no-match-path 'test/fork/**' \
             --no-match-coverage "test/|lib/" \
             2>&1 | tee coverage.log
           CODE=${PIPESTATUS[0]}
