@@ -81,10 +81,12 @@ jobs:
               exit 1
               ;;
           esac
-          echo "script=$SCRIPT" >> "$GITHUB_OUTPUT"
-          echo "subjects=$SUBJECTS" >> "$GITHUB_OUTPUT"
-          echo "rollback_proxy=$ROLLBACK_PROXY" >> "$GITHUB_OUTPUT"
-          echo "check_gateway=$CHECK_GATEWAY" >> "$GITHUB_OUTPUT"
+          {
+            echo "script=$SCRIPT"
+            echo "subjects=$SUBJECTS"
+            echo "rollback_proxy=$ROLLBACK_PROXY"
+            echo "check_gateway=$CHECK_GATEWAY"
+          } >> "$GITHUB_OUTPUT"
 
       # The head commit, not the merge ref. A pull_request checkout defaults to the PR merged
       # into its base, and master merged into this branch is not the code that was reviewed or

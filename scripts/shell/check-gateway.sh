@@ -32,10 +32,13 @@ NETWORK="${DOTNS_NETWORK:-paseo-assethub}"
 CHAIN_ID="${DOTNS_CHAIN_ID:-420420417}"
 manifest="deployments/${NETWORK}/${CHAIN_ID}.json"
 
-# twox128("DotnsGateway") ++ twox128("DispatcherAddress")
-STORAGE_KEY="0x57ca9018d648b40a8286a471e82c3808f31ce5ec278db3dff6304333f0019302"
+# Where `DotnsGateway.DispatcherAddress` is stored: twox128("DotnsGateway"), then
+# twox128("DispatcherAddress").
+DISPATCHER_PALLET_PREFIX="57ca9018d648b40a8286a471e82c3808"
+DISPATCHER_ITEM_PREFIX="f31ce5ec278db3dff6304333f0019302"
+DISPATCHER_STORAGE="0x${DISPATCHER_PALLET_PREFIX}${DISPATCHER_ITEM_PREFIX}"
 
-SUBSTRATE_RPC_URL="$SUBSTRATE_RPC_URL" MANIFEST="$manifest" STORAGE_KEY="$STORAGE_KEY" python3 - <<'PY'
+SUBSTRATE_RPC_URL="$SUBSTRATE_RPC_URL" MANIFEST="$manifest" DISPATCHER_STORAGE="$DISPATCHER_STORAGE" python3 - <<'PY'
 import json, os, sys, time, urllib.request
 
 rpc = os.environ["SUBSTRATE_RPC_URL"]
@@ -78,7 +81,7 @@ else:
         file=sys.stderr,
     )
 
-dispatcher = call("state_getStorage", [os.environ["STORAGE_KEY"]])
+dispatcher = call("state_getStorage", [os.environ["DISPATCHER_STORAGE"]])
 if not dispatcher:
     failed = True
     print(f"check-gateway: FAILED\n  no dispatcher address is set on {rpc}", file=sys.stderr)
