@@ -180,7 +180,7 @@
                 <div id="content" class="content">
                     <main>
                         <h1 id="erc721upgradeableold"><a class="header" href="#erc721upgradeableold">ERC721UpgradeableOld</a></h1>
-<p><a href="https://github.com/paritytech/dotns/blob/abc0d27a3651d85839a9d1db90e9e7d91ba4383e/contracts/external/openzeppelin-contracts-upgradeable/ERC721UpgradeableOld.sol">Git Source</a></p>
+<p><a href="https://github.com/paritytech/dotns/blob/65f4a7a1c0bfc8513cb6a782b40d2e910e3bf137/contracts/external/openzeppelin-contracts-upgradeable/ERC721UpgradeableOld.sol">Git Source</a></p>
 <p><strong>Inherits:</strong>
 Initializable, ContextUpgradeable, ERC165Upgradeable, <a href="/contracts/external/openzeppelin-contracts/IERC721Old.sol/interface.IERC721Old.html">IERC721Old</a>, <a href="/contracts/external/openzeppelin-contracts/IERC721MetadataOld.sol/interface.IERC721MetadataOld.html">IERC721MetadataOld</a>, IERC721Errors</p>
 <p>Implementation of https://eips.ethereum.org/EIPS/eip-721[ERC-721] Non-Fungible Token
@@ -439,16 +439,16 @@ Emits a {Transfer} event.</li>
 Requirements:</p>
 <ul>
 <li><code>tokenId</code> must not exist.</li>
-<li>If <code>to</code> refers to a smart contract, it must implement <a href="/contracts/escrow/DotnsNameEscrowOld.sol/contract.DotnsNameEscrowOld.html#onerc721received">IERC721Receiver-onERC721Received</a>,
+<li>If <code>to</code> refers to a smart contract, it must implement <a href="/contracts/escrow/DotnsNameEscrow.sol/contract.DotnsNameEscrow.html#onerc721received">IERC721Receiver-onERC721Received</a>,
 which is called upon a safe transfer.
 Emits a {Transfer} event.</li>
 </ul>
 <pre><code class="language-solidity">function _safeMint(address to, uint256 tokenId) internal;
 </code></pre>
 <h3 id="_safemint-1"><a class="header" href="#_safemint-1">_safeMint</a></h3>
-<p>Same as <a href="/lib/openzeppelin-contracts/contracts/token/ERC721/ERC721.sol/abstract.ERC721.html#_safemint"><code>_safeMint</code></a>, with an additional <code>data</code>
+<p>Same as <a href="/lib/openzeppelin-contracts-upgradeable/contracts/token/ERC721/ERC721Upgradeable.sol/abstract.ERC721Upgradeable.html#_safemint"><code>_safeMint</code></a>, with an additional <code>data</code>
 parameter which is
-forwarded in <a href="/contracts/escrow/DotnsNameEscrowOld.sol/contract.DotnsNameEscrowOld.html#onerc721received">IERC721Receiver-onERC721Received</a> to contract recipients.</p>
+forwarded in <a href="/contracts/escrow/DotnsNameEscrow.sol/contract.DotnsNameEscrow.html#onerc721received">IERC721Receiver-onERC721Received</a> to contract recipients.</p>
 <pre><code class="language-solidity">function _safeMint(address to, uint256 tokenId, bytes memory data) internal virtual;
 </code></pre>
 <h3 id="_burn"><a class="header" href="#_burn">_burn</a></h3>
@@ -479,23 +479,23 @@ Emits a {Transfer} event.</li>
 are aware of the ERC-721 standard to prevent tokens from being forever locked.
 <code>data</code> is additional data, it has no specified format and it is sent in call to <code>to</code>.
 This internal function is like <a href="/contracts/external/openzeppelin-contracts-upgradeable/ERC721UpgradeableOld.sol/abstract.ERC721UpgradeableOld.html#safetransferfrom">safeTransferFrom</a> in the sense that it invokes
-<a href="/contracts/escrow/DotnsNameEscrowOld.sol/contract.DotnsNameEscrowOld.html#onerc721received">IERC721Receiver-onERC721Received</a> on the receiver, and can be used to e.g.
+<a href="/contracts/escrow/DotnsNameEscrow.sol/contract.DotnsNameEscrow.html#onerc721received">IERC721Receiver-onERC721Received</a> on the receiver, and can be used to e.g.
 implement alternative mechanisms to perform token transfer, such as signature-based.
 Requirements:</p>
 <ul>
 <li><code>tokenId</code> token must exist and be owned by <code>from</code>.</li>
 <li><code>to</code> cannot be the zero address.</li>
 <li><code>from</code> cannot be the zero address.</li>
-<li>If <code>to</code> refers to a smart contract, it must implement <a href="/contracts/escrow/DotnsNameEscrowOld.sol/contract.DotnsNameEscrowOld.html#onerc721received">IERC721Receiver-onERC721Received</a>,
+<li>If <code>to</code> refers to a smart contract, it must implement <a href="/contracts/escrow/DotnsNameEscrow.sol/contract.DotnsNameEscrow.html#onerc721received">IERC721Receiver-onERC721Received</a>,
 which is called upon a safe transfer.
 Emits a {Transfer} event.</li>
 </ul>
 <pre><code class="language-solidity">function _safeTransfer(address from, address to, uint256 tokenId) internal;
 </code></pre>
 <h3 id="_safetransfer-1"><a class="header" href="#_safetransfer-1">_safeTransfer</a></h3>
-<p>Same as <a href="/lib/openzeppelin-contracts/contracts/token/ERC721/ERC721.sol/abstract.ERC721.html#_safetransfer"><code>_safeTransfer</code></a>, with an
+<p>Same as <a href="/lib/openzeppelin-contracts-upgradeable/contracts/token/ERC721/ERC721Upgradeable.sol/abstract.ERC721Upgradeable.html#_safetransfer"><code>_safeTransfer</code></a>, with an
 additional <code>data</code> parameter which is
-forwarded in <a href="/contracts/escrow/DotnsNameEscrowOld.sol/contract.DotnsNameEscrowOld.html#onerc721received">IERC721Receiver-onERC721Received</a> to contract recipients.</p>
+forwarded in <a href="/contracts/escrow/DotnsNameEscrow.sol/contract.DotnsNameEscrow.html#onerc721received">IERC721Receiver-onERC721Received</a> to contract recipients.</p>
 <pre><code class="language-solidity">function _safeTransfer(
     address from,
     address to,
