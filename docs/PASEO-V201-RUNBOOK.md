@@ -168,6 +168,10 @@ Dispatch them after step 1. The deployed whitelist checks the origin of the tran
 would accept the same calls, which shows nothing about the new gate, and step 7 takes caps
 within the limits as its evidence that Root passes it.
 
+The caps come before step 7 only to prove on chain that a Root call passes the new governance
+checks while the bootstrap owner can still act. Root keeps both setters, so the same calls
+would also work after step 7.
+
 ## Step 7: what the renouncement ends
 
 After step 7 no account can upgrade, roll back or configure anything. Root is the only
@@ -203,6 +207,8 @@ Do not skip ahead to `DeclareRelease` to tidy up. Declaring a release the deploy
 fully run is the one state the declarations cannot represent.
 
 ## Rolling back
+
+A rollback is an emergency action, for a failure that an upgrade forward cannot repair.
 
 Until step 7, the bootstrap owner can point any proxy back at the implementation it ran before
 this campaign, with one `upgradeToAndCall` and no deployment. Each proxy has its own label,
