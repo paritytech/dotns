@@ -133,6 +133,9 @@ contract PaseoV201CampaignForkTest is BasePopFork {
     /// @notice Release the campaign declares.
     string internal constant RELEASE_TAG = "2.0.1";
 
+    /// @notice Labels read from each end of a legacy store's list.
+    uint256 internal constant LABEL_WINDOW = 16;
+
     /// @notice Bootstrap owner of the deployment.
     address internal owner;
 
@@ -266,8 +269,11 @@ contract PaseoV201CampaignForkTest is BasePopFork {
         address legacyCostModel = _live("DotnsCostModelRegistry");
         bytes32[] memory topics = new bytes32[](1);
         topics[0] = keccak256("CostModelRegistered(uint256,address)");
+        uint256 campaignFork = vm.activeFork();
+        vm.createSelectFork(_historyUrl());
         Vm.EthGetLogs[] memory registrations =
             vm.eth_getLogs(0, block.number, legacyCostModel, topics);
+        vm.selectFork(campaignFork);
         assertEq(registrations.length, 1, "models the deployed registry registered");
         assertEq(
             address(uint160(uint256(registrations[0].topics[2]))),
@@ -338,6 +344,15 @@ contract PaseoV201CampaignForkTest is BasePopFork {
     }
 
     /// @notice Runs the three upgrade steps in runbook order.
+    /// @notice The endpoint that answers log queries over the network's whole history.
+    /// @dev The adapter `fork-tests.sh` and CI start keeps receipts for its most recent blocks
+    ///      only, so a log query from the first block goes to the hosted endpoint, which keeps
+    ///      them all. `PASEO_HISTORY_RPC` overrides it.
+    /// @return url Endpoint to query logs from.
+    function _historyUrl() internal view returns (string memory url) {
+        url = vm.envOr("PASEO_HISTORY_RPC", string("https://eth-rpc-paseo-next.polkadot.io"));
+    }
+
     function _upgradeEverything() internal {
         new UpgradeFollowersHarness().runAs(owner);
         new UpgradeStoreBeaconsHarness().runAs(owner);
@@ -352,16 +367,18 @@ contract PaseoV201CampaignForkTest is BasePopFork {
         whitelist.setMaxGrantBatch(DotnsConstants.WHITELIST_DEFAULT_MAX_GRANT_BATCH);
     }
 
-    /// @notice A digest of every label a store lists, read a page at a time.
+    /// @notice Digest of a store's label count and of the labels at both ends of its list.
+    /// @dev Every label read is one storage slot fetched from the fork, and the stores hold
+    ///      thousands between them. A window at each end covers a short list whole and bounds
+    ///      the fetches for a long one.
     /// @param store Label store to read.
-    /// @return digest Hash chained over the pages of the label list.
+    /// @return digest Hash over the count and the two windows.
     function _labelsDigest(address store) internal view returns (bytes32 digest) {
         uint256 count = ILabelStore(store).getLabelCount();
-        digest = bytes32(count);
-        for (uint256 offset; offset < count; offset += DotnsConstants.MAX_PAGE_SIZE) {
-            string[] memory page =
-                ILabelStore(store).getLabels(offset, DotnsConstants.MAX_PAGE_SIZE);
-            digest = keccak256(abi.encode(digest, page));
+        digest = keccak256(abi.encode(count, ILabelStore(store).getLabels(0, LABEL_WINDOW)));
+        if (count > LABEL_WINDOW) {
+            uint256 tail = count - LABEL_WINDOW < LABEL_WINDOW ? LABEL_WINDOW : count - LABEL_WINDOW;
+            digest = keccak256(abi.encode(digest, ILabelStore(store).getLabels(tail, LABEL_WINDOW)));
         }
     }
 
