@@ -23,7 +23,7 @@ A gateway-path issuance runs under Root, and every storage slot a Root dispatch 
 
 **Resolution:** once pallet-revive charges the deposit for Root writes, the controller can deploy the store at issuance, the deferred path collapses to a no-op, and issuance becomes one transaction end-to-end.
 
-See [README → DotnsPopController](./README.md#early-testnet-quirk-labelstore-deployment).
+See [README → DotnsPopController](./README.md#deferred-labelstore-deployment).
 
 ## 2. No standalone user-status mapping
 

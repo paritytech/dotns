@@ -10,7 +10,7 @@
 
 Smart contracts for registering .dot names on Polkadot.
 
-dotNS is a naming system for Polkadot. An account can register a .dot name, receive an ERC721 token that represents ownership of that name, attach records to it (addresses, text, content hashes, chat keys), and create subnames beneath it. Two independent issuance paths coexist on the same underlying registrar: a public commit-reveal path for anyone who wants a name, and a gateway path, driven by the [dotNS gateway pallet](#dotnspopcontroller) in the Asset Hub runtime, that issues device names and personhood names on behalf of verified users. Every piece of state the protocol surfaces is readable through public view functions on the chain itself, so a client needs only a node and a small set of well-known contract addresses to answer any question about the system.
+dotNS is a naming system for Polkadot. An account can register a .dot name, receive an ERC721 token that represents ownership of that name, attach records to it (addresses, text, content hashes, chat keys), and create subnames beneath it. Three issuance paths share the same underlying registrar: a public commit-reveal path for anyone who wants a name; a gateway path, driven by the [dotNS gateway pallet](#dotnspopcontroller) in the Asset Hub runtime, that issues device names and personhood names on behalf of verified users; and a reserved path, through which governance grants one name to one account. Every piece of state the protocol surfaces is readable through public view functions on the chain itself, so a client needs only a node and a small set of well-known contract addresses to answer any question about the system.
 
 ## Diagrams
 
@@ -61,9 +61,9 @@ Every contract finds the others through `DotnsProtocolRegistry`, the protocol's 
 | --- | --- |
 | **Anyone with an account** | Register an available name on the public paid path, within the bands in [Who can register a name](#who-can-register-a-name). Own it, transfer it, attach records, issue subnames beneath it. |
 | **An account with devicehood or personhood** | Receive a device name or a personhood name issued through the dotNS gateway pallet, at no cost. See [DotnsPopController](#dotnspopcontroller). |
-| **Root (governance)** | Gates every name that skips pricing or personhood: issues per-name grants, mints a reserved name directly, drives the gateway, and opens the short-name band. It can also revoke any name except a device container, whoever holds it and however it was issued, evict a personhood name's reservation queue, and spend the escrow's protocol fee balance. A revoked name goes back into circulation rather than to anyone in particular, though governance can then issue it again through the reserved path or the gateway like any other available name. See [Revoking a name](#revoking-a-name). |
+| **Root (governance)** | Administers the contracts: upgrades them, sets the protocol registry's keys and the registrar's controller set, replaces the cost model, and sets or removes the maintainer account. Gates every name that skips pricing or personhood: issues per-name grants, mints a reserved name directly, drives the gateway, and opens the short-name band. It can also revoke any name except a device container, whoever holds it and however it was issued, evict a personhood name's reservation queue, and spend the escrow's protocol fee balance. A revoked name goes back into circulation rather than to anyone in particular, though governance can then issue it again through the reserved path or the gateway like any other available name. See [Revoking a name](#revoking-a-name). |
 | **The maintainer account** | Tunes bounded operational values alongside Root: the escrow cooldown and redeem window, the reservation duration, and the whitelist window, caps and grant period. It moves a value only in the direction that cannot disrupt what is under way: it can raise the reservation duration, the grant period and the grant batch cap but not lower them, never opens a request window and only lengthens one Root opened, and can only raise the claim and reason caps while a window is open or scheduled. Root must set it explicitly under the `maintainer` key of the protocol registry, and can remove it again; until it is set, no account can act as maintainer. |
-| **The bootstrap owner** | Deploys a fresh deployment, wires the protocol registry and upgrades, alongside Root, until it gives up its powers or Root removes it. While it holds the role it is trusted infrastructure: `DotnsProtocolRegistry.set` and `DotnsRegistrar.addController` both reach the same outcome as allocating a name. `DotnsProtocolRegistry` holds it and every other contract reads it from there. It cannot be transferred. The owner or Root renounces it once, on the protocol registry, and after that Root is the only governance of every contract. On a runtime where a Root call fails the gate behind a proxy, that renounce leaves no account able to govern, Root included, so the owner renounces only after a Root call has passed the gate. The renounce refuses to complete while any registered contract still reports an owner of its own. |
+| **The bootstrap owner** | Deploys a fresh deployment, wires the protocol registry and upgrades, alongside Root, until it gives up its powers or Root removes it. While it holds the role it is trusted infrastructure: `DotnsProtocolRegistry.set` and `DotnsRegistrar.addController` both reach the same outcome as allocating a name. `DotnsProtocolRegistry` holds it and every other contract reads it from there. It cannot be transferred. The owner or Root renounces it once, on the protocol registry, and after that Root is the only governance of every contract. The owner should renounce only after a Root call has passed the contracts' gate, since the renounce leaves Root as the only account able to govern. The renounce refuses to complete while any registered contract still reports an owner of its own. |
 | **Anyone, as upkeep** | Permissionless maintenance: expire a stale reservation, settle another user's deferred label write, submit a granted registration on the beneficiary's behalf. None of these confer any claim on a name. |
 
 
@@ -93,43 +93,45 @@ Pricing and eligibility read a name's base length: the length of its base name, 
 
 ### What a name costs
 
-Only names of nine characters or more are on public sale by default. The short-name switch, off at launch, keeps base lengths below nine off the public paid path. Every name on sale costs the flat deposit:
+What a name costs depends on the path that issues it. The public paid path sells names of nine characters or more, each for the flat deposit. Shorter names reach their holders through the gateway pallet or the reserved path, and cost nothing.
 
-| Base length | Price | On public sale by default |
+| Base length | How it is issued | Cost |
 |---|---|---|
-| 6 to 8 | 10 DOT | No, held behind the short-name switch |
-| 9 or more | 10 DOT | Yes |
-| 5 or fewer | not sold | issued at zero base cost through the reserved path |
+| 9 or more | public paid path | 10 DOT refundable deposit |
+| 6 to 8 | gateway pallet | none: no deposit, no fee |
+| 5 or fewer | reserved path | none: issued at zero base cost |
 
 ### Who can register a name
 
-Three bands share the one deposit.
-
-| Base length | Who may register on the public paid path | Price |
+| Base length | Who receives it | Path |
 |---|---|---|
-| 9 or more | anyone, as NoStatus | 10 DOT |
-| 6 to 8 | a verified person, and only while the short-name switch is on | 10 DOT |
-| 5 or fewer | nobody on the public path | not sold; issued at zero base cost through the reserved path |
+| 9 or more | anyone, as NoStatus | public paid path |
+| 6 to 8 | a verified person, or an account with devicehood for a device name | gateway pallet |
+| 5 or fewer | the owner a grant names, or the owner Root mints to | reserved path |
 
-On the public paid path, the six-to-eight band opens only to proof of personhood. Devicehood reaches short names through the gateway pallet instead: it issues a device name such as `andrew.01` and can reserve a personhood name, such as `andrew`, to claim once the user proves personhood. Status decides who may register; the deposit is the same one everyone pays.
+Personhood and devicehood reach short names through the gateway pallet: it issues a device name such as `andrew.01` and can reserve a personhood name, such as `andrew`, to claim once the user proves personhood. The gateway issues names of any length and takes no deposit.
 
-Names shorter than nine characters are closed on the public paid path by default. A paid registration below nine reverts until governance opens the short-name market with a single switch. The switch is designed for testnets, where turning it on makes short names easier to acquire: a verified person buys a six-to-eight-character name directly on the public path. Polkadot mainnet is meant to keep it off, so the public path there sells only names of nine characters or more. The switch gates the public paid path alone: the gateway pallet issues names of any length without it, and the reserved path does not consult it.
+#### The short-name switch
+
+Governance holds one switch that opens the six-to-eight band on the public paid path. Polkadot mainnet is meant to keep it off, and everything above describes that state: a paid registration below nine characters reverts.
+
+The switch is designed for testnets, where turning it on makes short names easier to acquire. While it is on, a verified person can also buy a six-to-eight-character name directly on the public path, for the same 10 DOT refundable deposit. The band stays closed to everyone else, and the gateway and the reserved path work the same either way, since neither consults the switch.
 
 Names of five characters or fewer are never sold on the public path, which rejects a reserved-tier label outright. Such a name enters circulation only through the reserved path, which mints an available label at zero base cost with no deposit and no personhood check. That path is gated on a grant: the label must be bound to the intended owner on `DotnsNameWhitelist`, or the dispatch must be substrate Root. There is no treasury: no value moves when a reserved name is issued.
 
 ### Worked examples
 
-The path decides whether the amount is a refundable deposit or nothing at all. Every amount below is the flat launch deposit of 10 DOT.
+The path decides whether a name locks a refundable deposit or costs nothing. Where an amount applies, it is the flat launch deposit of 10 DOT.
 
 | Name | Base length | Path | Amount | Held as |
 |---|---|---|---|---|
 | `gavinwood` | 9 | public, own key | 10 DOT | refundable deposit |
 | `gavinwood` | 9 | public, someone else pays | 10 DOT | refundable deposit, owned by the name's owner |
 | `andrewsays` | 10 | public, own key | 10 DOT | refundable deposit |
-| `andrew` | 6 | public, own key (switch on, proof of personhood) | 10 DOT | refundable deposit |
 | `alicebob42` | 10 | public, own key | 10 DOT | refundable deposit |
-| any six-to-eight name | 6 to 8 | gateway path | none | no deposit, no fee |
-| `andrew`, moved to a wallet that cannot clear its band | 6 | transfer | none | free; the deposit moves with the name |
+| `andrew` | 6 | gateway path, a verified person | none | no deposit, no fee |
+| `andrew.01` | 6 | gateway path, an account with devicehood | none | no deposit, no fee |
+| `gavinwood`, moved to another wallet | 9 | transfer | none | free; the deposit moves with the name |
 
 ### Deposits
 
@@ -147,7 +149,9 @@ A transfer clears nothing. The name arrives with its records, its subnames and i
 
 ### Versioned pricing
 
-The cost model is chosen by governance and swapped, not upgraded. Registering a new model adds it under a fresh version and points the current version at it; earlier versions stay priceable, so a registration already committed against an earlier version settles at the amount it committed to. A commitment binds the version current when it is made, and the reveal reverts if it is presented at a different version, so a model change between commit and reveal cannot move the amount. Governance can also point the current version back at an earlier registered model.
+The cost model is chosen by governance and swapped, not upgraded. A model's values are fixed for its life: the flat model's deposit, or the scarcity candidate's base fee D and floor F. No setter edits them in place, so changing them means deploying a fresh model and registering it, which adds it under a new version and makes that version current. Governance can also point the current version back at an earlier registered model to roll a change back.
+
+Earlier versions stay priceable. A commitment binds the version current when it is made, and the reveal reverts if it is presented at a different version, so a model change between commit and reveal cannot move the amount a registration committed to.
 
 ### Release lifecycle
 
@@ -171,13 +175,16 @@ Storage on Asset Hub carries a deposit, locked when a slot is first written and 
 
 Gateway-issued (soulbound) names never enter this lifecycle. Releasing a name transfers it into escrow custody, and a soulbound name reverts on any transfer, so it holds no position and has no release, redeem, or reclaim path. It stays with the person who earned it unless governance revokes it (see [Revoking a name](#revoking-a-name)).
 
-### Cost-model versioning
-
-A pricing model's values are fixed for its life: the flat model's deposit, or the scarcity candidate's base fee D and floor F. Changing them means deploying a fresh model with the new values and registering it, at which point it becomes the current version; there is no live setter that edits the numbers in place. Governance can also point the current version back at an earlier registered model to roll a change back. An in-flight registration prices at the version it committed to, so a model change between commit and reveal leaves its cost unchanged.
-
 ### What governance controls
 
-Governance chooses a model's values when it deploys one, and the contracts hold them coherent and nothing more: a flat deposit above zero; for the scarcity candidate, D and F above zero, F no greater than D, and D within a ceiling that keeps the multiplication below nine characters from overflowing. Beyond these checks there is no cap on how high or low the amounts go and no limit on how fast they move, so any rate limit or advance notice comes from the governance process rather than from these contracts. Governance also opens or closes the short-name market with the switch. Root or the maintainer account tunes the release cooldown within its one-hour bound, sets the redeem window between 1 and 30 days, and sets the gateway's reservation duration, which the maintainer can only raise. None of these controls touches a name anyone already holds; taking a name back is a separate Root call, described in [Revoking a name](#revoking-a-name).
+Governance in dotNS is two roles (see [Actors](#actors) for everything each can do):
+
+- **Admin.** The chain's Root origin, dispatched by referendum on Polkadot and by the sudo pallet on a testnet. Where this document says governance without naming a role, it means this one. It replaces the cost model, by registering a new model on `DotnsCostModelRegistry`, which makes it the current version, and it opens or closes the short-name band on the public paid path.
+- **Maintainer.** The account registered under the `maintainer` key of the protocol registry, empty until Root sets it. It tunes bounded operational values alongside the admin: the release cooldown, up to one hour; the redeem window, between 1 and 30 days; and the gateway's reservation duration, between one hour and 12 weeks, which the maintainer can only raise.
+
+A cost model's values are fixed when it is deployed, and the contracts hold them coherent and nothing more: a flat deposit above zero; for the scarcity candidate, D and F above zero, F no greater than D, and D within a ceiling that keeps the multiplication below nine characters from overflowing. Beyond these checks there is no cap on how high or low the amounts go and no limit on how fast they move, so any rate limit or advance notice comes from the governance process.
+
+None of these controls touches a name anyone already holds. Taking a name back is a separate Root call, described in [Revoking a name](#revoking-a-name).
 
 ### Revoking a name
 
@@ -227,7 +234,7 @@ Hashing is one-way: the text of a name cannot be recovered from its node or its 
 
 ### DotnsRegistrarController
 
-Commit-reveal controller for the public registration path. A caller first submits a commitment hash, waits out the minimum commitment age, then reveals the registration parameters alongside the payment. The controller validates the commitment, routes price and eligibility through PopRules, and orchestrates every side effect of a successful registration: the mint on the registrar, the forward wire-up on the registry, the reverse record on the reverse resolver, the immutable Store write, and any refund owed on overpayment. Acceptable input is a single DNS label of at least the minimum-length policy; shorter labels revert with `LabelTooShort`. On the cross-payer path, a governance-reserved label reverts with `GovernanceReserved` and a label whose base name another user holds with `NameReserved`; the direct path rejects both through PopRules' price check with a `PopError`. On the cross-payer path the owner's recorded PoP tier must meet the label's required tier, so verified-payer-for-unverified-owner sponsorship is rejected with `OwnerStatusInsufficient` and the direct-path personhood guarantee carries over to sponsored registrations.
+Commit-reveal controller for the public registration path. A caller first submits a commitment hash, waits out the minimum commitment age, then reveals the registration parameters alongside the payment. The controller validates the commitment, routes price and eligibility through PopRules, and orchestrates every side effect of a successful registration: the mint on the registrar, the forward wire-up on the registry, the reverse record on the reverse resolver, the immutable Store write, and any refund owed on overpayment. Acceptable input is a single DNS label of at least `MIN_LABEL_LENGTH` (3) characters; shorter labels revert with `LabelTooShort`. A label of three to five characters passes this check and is then held to the reserved path by its classification. On the cross-payer path, a governance-reserved label reverts with `GovernanceReserved` and a label whose base name another user holds with `NameReserved`; the direct path rejects both through PopRules' price check with a `PopError`. On the cross-payer path the owner's recorded PoP tier must meet the label's required tier, so verified-payer-for-unverified-owner sponsorship is rejected with `OwnerStatusInsufficient` and the direct-path personhood guarantee carries over to sponsored registrations.
 
 ### DotnsPopController
 
@@ -235,7 +242,7 @@ Dedicated controller for the gateway path. Its caller is the dotNS gateway palle
 
 Today the gateway path does not write a standalone user-status mapping. It materialises that path through gateway-issued labels, PoP resolver records, and reservation queue state; user tier checks for public pricing still come from the personhood precompile/context read.
 
-The first, issueDeviceName, issues a device name to a user. The gateway-facing input is a stem.suffix shape: a stem of lowercase ASCII letters, exactly one dot, then exactly two digits (for example michael.03). The stem is stricter than a DNS label, because it is the name a person chose and People Chain restricts that to letters: no digits, no hyphens, no uppercase. The same rule applies to a personhood name, which is the other name a person chooses, so `alice-bob` and `michae3l` are ordinary public names but cannot be issued as identities. How short a stem may be is not part of the shape; that is the governance-reserved band, applied by classification. The label is stored, minted and shown in that form, which is the form People Chain holds and the gateway pallet sends, so nothing is normalised at this boundary. Inputs with more than one dot, no dot, a non-digit suffix, or a suffix length other than two digits are rejected. The name is registered as the stem beneath its numeric container (`michael` under `03`), so it resolves like any other subname. The stem is not limited to the 6 to 8 of the Devicehood tier: a longer one is accepted, and a device name whose stem is nine letters or more classifies as NoStatus for public pricing, so devicehood is an issuance property here rather than an economic tier. A stem of five letters or fewer classifies as Reserved and is rejected on this path, which is the same governance gate that applies to short flat names. The call also persists the user's chat key on the PoP resolver. issueDeviceNameWithReservation does the same and also enqueues a reservation for a personhood name the user intends to claim later; reservePersonhoodName enqueues only the reservation.
+The first, issueDeviceName, issues a device name to a user. The gateway-facing input is a stem.suffix shape: a stem of lowercase ASCII letters, exactly one dot, then exactly two digits (for example michael.03). The stem is stricter than a DNS label, because it is the name a person chose and the gateway pallet restricts that to letters: no digits, no hyphens, no uppercase. The same rule applies to a personhood name, which is the other name a person chooses, so `alice-bob` and `michae3l` are ordinary public names but cannot be issued as identities. How short a stem may be is not part of the shape; that is the governance-reserved band, applied by classification. The label is stored, minted and shown in that form, which is the form the gateway pallet sends, so nothing is normalised at this boundary. Inputs with more than one dot, no dot, a non-digit suffix, or a suffix length other than two digits are rejected. The name is registered as the stem beneath its numeric container (`michael` under `03`), so it resolves like any other subname. The stem is not limited to the 6 to 8 of the Devicehood tier: a longer one is accepted, and a device name whose stem is nine letters or more classifies as NoStatus for public pricing, so devicehood is an issuance property here rather than an economic tier. A stem of five letters or fewer classifies as Reserved and is rejected on this path, which is the same governance gate that applies to short flat names. The call also persists the user's chat key on the PoP resolver. issueDeviceNameWithReservation does the same and also enqueues a reservation for a personhood name the user intends to claim later; reservePersonhoodName enqueues only the reservation.
 
 The second, issuePersonhoodName, issues a personhood name. The label is lowercase ASCII letters only, the same rule the device-name stem follows, so a hyphen or an interior digit is rejected even though both are valid in a public name. Whether the call is a claim against a prior reservation or a fresh standalone issuance is derived from on-chain reservation state; the caller does not choose. The link argument selects the chat-key source: inherit from a prior device name, or accept a fresh one in the payload. When inheriting, the call also writes the device link (personhood => device) and personhood link (device => personhood) records on the PoP resolver in the same transaction so downstream consumers can resolve either direction without scanning events.
 
@@ -274,7 +281,7 @@ Other measures keep gateway calls within the same weight limit:
 - **One whitelist read.** Issuing or reserving a personhood name checks the name whitelist for a live grant once, by node, so the whitelist makes no lookup of its own.
 - **One call per reservation move.** When the front of a queue changes hands, the controller moves the PopRules reservation with `reassignBaseNameForPop`, which emits the same events as a release followed by a reservation.
 
-#### Early testnet quirk: LabelStore deployment
+#### Deferred LabelStore deployment
 
 Pop-gateway issuances mint the name and persist its label, but LabelStore deployment is deferred for users who have not yet interacted with the protocol from their own address. Root could deploy the store from the controller's frame, but every storage slot a Root dispatch writes records a deposit that pallet-revive never charges (see [KNOWN_ISSUES.md](./KNOWN_ISSUES.md#4-root-written-storage-refunds-deposits-nobody-paid)), and a new store is a whole contract of such slots. The controller stamps a pending-claim entry instead, and settlement writes the label into the owner's store, deploying the store on the first write. Settlement is permissionless via settlePendingClaims: the owner settles their own store, or anyone settles a given owner's entries at any time and pays the cost. Settlement always writes the label and never drops the entry, so a pending name is never stranded. Once pallet-revive charges the deposit for Root writes, the controller can deploy the store at issuance, the deferred path collapses to a no-op and the issuance flow becomes one transaction end-to-end.
 
@@ -308,7 +315,7 @@ Deleting is how an owner gets that deposit back, and only what the owner knows a
 - Writing an empty value deletes a record: `setAddress(node, address(0))`, `setContenthash(node, "")`, `setText(node, key, "")`. The value and its version stamp are both zeroed, and so is the block a contenthash was written in. This also frees a text key a clear has already hidden.
 - `deleteSubname` zeroes the subname's record and its parent link. One version slot stays, so the subname, created again, cannot pick up its old records or children. Subnames beneath it are cleared but keep their storage, so to free everything, delete from the deepest subname up. Consumers that index records or subnames learn of a clear from the registry's `RecordsCleared` and `SubnamesCleared` events, one per clear, since descendants emit nothing of their own.
 
-A record stamped zero matches the version every node starts at, so it stays readable until its node is first cleared. A subname with no recorded parent needs linking (`linkSubname`, permissionless) before a clear above it reaches it, and so does every level between it and that clear. The upgrade links every existing subname before anything is cleared.
+A record stamped zero matches the version every node starts at, so it stays readable until its node is first cleared. A subname with no recorded parent needs linking (`linkSubname`, permissionless) before a clear above it reaches it, and so does every level between it and that clear.
 
 The registry exposes isAuthorised(node, account) as the canonical check for whether an address may manage a node: the stored owner for a subname, or the ERC-721 holder, a single-token approvee, or an operator-for-all on the registrar for a tokenised name. Sibling contracts consult this view so a single registrar-level approval delegates management across the protocol rather than each contract maintaining its own approval list.
 
@@ -316,21 +323,21 @@ The registry exposes isAuthorised(node, account) as the canonical check for whet
 
 PoP-aware name classification and pricing. Classification reads the label's **base length** and whether the label carries the gateway's separator, then maps to one of four tiers: NoStatus (base length 9 or more, open to anyone at the cost-model price), Personhood (base length 6-8, requires proof of personhood), Devicehood (a separated `stem.NN` device name whose stem is 6-8 characters, issued by the gateway to accounts with devicehood), and Reserved (base length 5 or fewer, governed by the protocol).
 
-A device name is a stem of lowercase letters, one separator, then exactly two digits (`joseph.42`), mirroring what People Chain issues; the stem's length is bounded by the bands below rather than by the shape. Base length is the label measured as written, except for a device name, whose separator and two allocated digits are removed first. The gateway allocates those digits to distinguish people who chose the same stem, so removing them recovers what the candidate picked; no such allocation stands behind the digits in an ordinary name, so `web3` is a four-character word rather than `web` with a counter. Digits carry no protocol meaning outside the separated form: any count is accepted on an ordinary label, and none makes it Devicehood. A label's base name is the label with any device suffix removed: a device name's stem, or any other label as written. PopRules keys reservations by it. The classification determines the price and the eligibility gate the commit-reveal controller enforces.
+A device name is a stem of lowercase letters, one separator, then exactly two digits (`joseph.42`), the shape the gateway pallet issues; the stem's length is bounded by the bands below rather than by the shape. Base length is the label measured as written, except for a device name, whose separator and two allocated digits are removed first. The gateway allocates those digits to distinguish people who chose the same stem, so removing them recovers what the candidate picked; no such allocation stands behind the digits in an ordinary name, so `web3` is a four-character word rather than `web` with a counter. Digits carry no protocol meaning outside the separated form: any count is accepted on an ordinary label, and none makes it Devicehood. A label's base name is the label with any device suffix removed: a device name's stem, or any other label as written. PopRules keys reservations by it. The classification determines the price and the eligibility gate the commit-reveal controller enforces.
 
 #### Classification examples and failure modes
 
-An ordinary label is measured as written; only a separated `stem.NN` label is shortened. The price column gives the flat deposit for a registrable example; a rejected or reserved name has no price.
+An ordinary label is measured as written; only a separated `stem.NN` label is shortened. The price column gives what the eligible path charges; a rejected name has no price.
 
-| Label | Base length | Classification | Eligible public path | Price | Notes |
+| Label | Base length | Classification | Eligible path | Price | Notes |
 | --- | ---: | --- | --- | ---: | --- |
 | alice | 5 | Reserved | Grant or Root only | Not sold; issued at 0 | Five characters or fewer is governance-reserved. |
 | andrew.01 | 6 | Devicehood | Gateway path only | Gateway grant is free | The separated form. Its stem is six characters, and the separator with its two digits is the suffix. |
 | alicebob.42 | 8 | Devicehood | Gateway path only | Gateway grant is free | Eight-character stem; the whole label is eleven characters. |
 | andrewsays.01 | 10 | NoStatus | Gateway path only | Gateway grant is free | A device name with a long stem classifies NoStatus, so devicehood is an issuance property here rather than an economic tier. |
-| andrew | 6 | Personhood | Personhood account | 10 DOT | Canonical personhood-name shape; priced only while the short-name switch is on. |
-| andrew01 | 8 | Personhood | Personhood account | 10 DOT | Measured whole. The digits are part of the name and do not make it a device name. |
-| andrew1 | 7 | Personhood | Personhood account | 10 DOT | Any digit count is accepted on an ordinary label. |
+| andrew | 6 | Personhood | Gateway path, for a verified person | Gateway grant is free | Canonical personhood-name shape. With the short-name switch on, a verified person can also buy it for 10 DOT. |
+| andrew01 | 8 | Personhood | Gateway path, for a verified person | Gateway grant is free | Measured whole. The digits are part of the name and do not make it a device name. |
+| andrew1 | 7 | Personhood | Gateway path, for a verified person | Gateway grant is free | Any digit count is accepted on an ordinary label. |
 | web3 | 4 | Reserved | Grant or Root only | Not sold; issued at 0 | A four-character word, not `web` with a counter. |
 | andrewsays | 10 | NoStatus | Anyone | 10 DOT | The amount is the flat refundable deposit. |
 | andrewsays01 | 12 | NoStatus | Anyone | 10 DOT | Measured whole and still NoStatus, at the same flat deposit. |
@@ -343,7 +350,7 @@ An ordinary label is measured as written; only a separated `stem.NN` label is sh
 
 A separated label reaches the chain only through the gateway path: the public path requires a single DNS label, which admits no separator. That is what reserves the dotted space to the gateway path, and it is why a reader cannot take the separator alone as proof of personhood for an arbitrary string. The controller publishes `isPopIssued(label)` for that.
 
-Tier assignment is read on every pricing call, not stored: PopRules queries the alias-accounts personhood precompile at DotnsConstants.PERSONHOOD with the dotns context (bytes32("dotns")), and translates the returned status byte into a PopStatus (0=NoStatus, 1=Devicehood, 2=Personhood; the precompile itself names them None, Lite and Full). Unknown tier bytes collapse to NoStatus, so a future precompile addition fails closed rather than silently being treated as a higher tier. There is no on-chain self-attestation; users obtain personhood off-chain through the People-chain ring proof and the alias-accounts pallet propagates the result via XCM.
+Tier assignment is read on every pricing call, not stored: PopRules queries the alias-accounts personhood precompile at DotnsConstants.PERSONHOOD with the dotns context (bytes32("dotns")), and translates the returned status byte into a PopStatus (0=NoStatus, 1=Devicehood, 2=Personhood; the precompile itself names them None, Lite and Full). Unknown tier bytes collapse to NoStatus, so a future precompile addition fails closed rather than silently being treated as a higher tier. There is no self-attestation: an account's status is whatever the alias-accounts pallet on Asset Hub reports through the precompile.
 
 Classification is not the same thing as effective holder context. A long label such as andrewsays is always a NoStatus-tier label by shape, but it may be held by a Personhood, Devicehood, or NoStatus account. Consumers that need to know what rules apply to that live name should combine three reads: classify the label, query the registrar owner, then query the owner's dotns-context PoP status through the precompile (`PopRules.popStatusOf`). The escrow position is the economic qualifier: if the token has an active release position with a non-zero amount, it came through the paid public path, whoever paid; if no such deposit exists, the name was issued for free, so a verified holder can own the same long label without it being deposit-backed. In other words, andrewsays does not become a Personhood-tier label when a Personhood account owns it, but the owner can still hold personhood for reverse resolution and UI display. Any transferable name moves for free whatever its holder's tier.
 
@@ -359,7 +366,7 @@ A grant does not register a name or bypass ownership rules; it only permits the 
 
 PopRules also holds the cross-flow reservation table, keyed by base name. The PoP controller writes it on every reservation-queue head transition: it takes a base name directly and rejects the update when the slot is held by a different user, so the caller's local queue bookkeeping never silently diverges from the PopRules state. The commit-reveal controller writes no reservation: it reads the slot when it prices a name, and clears a reclaimed name's stale slot. `reserveBaseName` is the write path for any other authorised controller, bounded to base lengths 6 to 8.
 
-Two read paths, priceWithCheck and priceWithoutCheck, are what the public flow consults. Both look the reservation up by base name, and only a separated label is shortened to reach one. So a live entry on `andrew` blocks `andrew` and `andrew.01`, while `andrew01` is a different name and is unaffected. Reservations run for 12 weeks by default.
+Two read paths, priceWithCheck and priceWithoutCheck, are what the public flow consults. Both look the reservation up by base name, and only a separated label is shortened to reach one. So a live entry on `andrew` blocks `andrew` and `andrew.01`, while `andrew01` is a different name and is unaffected. PopRules holds a slot for at most 12 weeks, a fixed limit. The PoP controller's queue applies its own `reservationDuration`, 30 days at launch, which is what ends a gateway reservation first.
 
 ### DotnsReverseResolver
 
@@ -383,11 +390,11 @@ Revoke any grant with the inverse call (`approve(address(0), tokenId)` or `setAp
 
 ### DotnsResolver
 
-Stores forward-resolution address records per node. This is the conventional "name to address" lookup: a client has a .dot name and wants to know the Ethereum address behind it. Writes require node ownership; reads are open.
+Stores forward-resolution address records per node. This is the conventional "name to address" lookup: a client has a .dot name and wants to know the Ethereum address behind it. Only the node's owner can write, and reads are open. An operator approved on the registrar or on the content resolver cannot set an address record.
 
 ### DotnsPopResolver
 
-Per-node resolver for records produced by the gateway path. Three record kinds. The chat key is ECDH public-key bytes keyed by node; it is written by the PoP controller when it issues a device name and during any personhood issuance, either inherited from a prior device name or supplied fresh in the payload, and is what gives verified users an on-chain discovery channel for end-to-end encrypted messaging. The two link directions take and return different identifiers. `deviceLabelhashOf(personhoodNode)` answers "which device name is this personhood name linked to?": it takes a personhood-name node and returns a device-name labelhash. `personhoodNodeOf(deviceLabelhash)` is the reverse direction, "which personhood name is this device name linked to?": it takes a device-name labelhash, the hash of the full `stem.NN` text (see [Identifiers](#identifiers)), and returns a personhood-name node. The forward and reverse links are written by the same call, so they stay in lockstep; downstream consumers that look up by device name (Nova's pallet, for one) resolve the personhood name without scanning events.
+Per-node resolver for records produced by the gateway path. Three record kinds. The chat key is ECDH public-key bytes keyed by node; it is written by the PoP controller when it issues a device name and during any personhood issuance, either inherited from a prior device name or supplied fresh in the payload, and is what gives verified users an on-chain discovery channel for end-to-end encrypted messaging. The two link directions take and return different identifiers. `deviceLabelhashOf(personhoodNode)` answers "which device name is this personhood name linked to?": it takes a personhood-name node and returns a device-name labelhash. `personhoodNodeOf(deviceLabelhash)` is the reverse direction, "which personhood name is this device name linked to?": it takes a device-name labelhash, the hash of the full `stem.NN` text (see [Identifiers](#identifiers)), and returns a personhood-name node. The forward and reverse links are written by the same call, so they stay in lockstep; downstream consumers that look up by device name resolve the personhood name without scanning events.
 
 Writer authorisation is dynamic: the PoP controller address is fetched from the protocol registry on every write. Rotating the PoP controller is a single set call on the protocol registry with no resolver upgrade required.
 
@@ -397,7 +404,7 @@ On-chain lookup table mapping well-known bytes32 keys (declared in DotnsConstant
 
 Without it, each contract would store direct addresses to every contract it calls. An upgrade that changes one address would require a separate owner transaction for every contract that references it. The protocol registry reduces this to one: update the key in the registry, and every caller picks up the new address on its next call. The indirection also means a governance-driven rotation of, say, the PoP controller does not break any consumer that has already been deployed.
 
-The registered keys include REGISTRAR, CONTROLLER, REGISTRY, REVERSE_RESOLVER, RESOLVER, CONTENT_RESOLVER, POP_RULES, STORE_FACTORY, POP_CONTROLLER, POP_RESOLVER, and NAME_ESCROW. Multicall3 is not among them: it is a generic call forwarder rather than a protocol component, and registry membership is a trust signal protocol contracts read. Its address comes from the deployment manifest.
+The registered keys are PROTOCOL_REGISTRY, REGISTRAR, CONTROLLER, REGISTRY, REVERSE_RESOLVER, RESOLVER, CONTENT_RESOLVER, POP_RULES, COST_MODEL, STORE_FACTORY, POP_CONTROLLER, POP_RESOLVER, POP_LENS, NAME_ESCROW and NAME_WHITELIST, plus MAINTAINER, which names the maintainer account once Root sets it. Multicall3 is not among them: it is a generic call forwarder rather than a protocol component, and registry membership is a trust signal protocol contracts read. Its address comes from the deployment manifest.
 
 `keys()` lists every key that holds an address, so a client that holds only the registry's address can read the whole set: each key is its ASCII label padded to 32 bytes (`bytes32("registrar")`), and `get(key)` resolves it.
 
@@ -438,9 +445,9 @@ For Parity's security disclosure process, and Bug Bounty program, feel free to v
 
 ## Known limitations
 
-The protocol carries a handful of constraints worth knowing before deploying or building against it. Most stem from the current pallet-revive runtime rather than from protocol design, and collapse to a no-op once the runtime gains the corresponding capability. [KNOWN_ISSUES.md](./KNOWN_ISSUES.md) is the consolidated reference; each issue is also described in full where the relevant contract is documented below.
+The protocol carries a handful of constraints worth knowing before deploying or building against it. Most stem from the current pallet-revive runtime rather than from protocol design, and collapse to a no-op once the runtime gains the corresponding capability. [KNOWN_ISSUES.md](./KNOWN_ISSUES.md) is the consolidated reference; each issue is also described in full in the section its entry links to.
 
-- **Deferred LabelStore deployment** (runtime). See [DotnsPopController](#early-testnet-quirk-labelstore-deployment).
+- **Deferred LabelStore deployment** (runtime). See [DotnsPopController](#deferred-labelstore-deployment).
 - **No standalone user-status mapping** (current implementation). See [DotnsPopController](#dotnspopcontroller).
 - **Clearing hides records rather than erasing them** (current implementation). See [Clearing records and subnames](#clearing-records-and-subnames).
 - **Root-written storage refunds deposits nobody paid** (runtime). Releasing, reclaiming or revoking a name governance minted zeroes storage Root wrote, refunding a deposit that was never charged. See [KNOWN_ISSUES.md](./KNOWN_ISSUES.md#4-root-written-storage-refunds-deposits-nobody-paid).
