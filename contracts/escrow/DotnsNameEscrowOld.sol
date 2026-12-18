@@ -4,18 +4,22 @@ pragma solidity ^0.8.34;
 
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import {
-    OwnableUpgradeable
-} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {ProtocolOwnedUpgradeable} from "../utils/ProtocolOwnedUpgradeable.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {
     ERC165Upgradeable
 } from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
 import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
-import {IDotnsNameEscrowOld} from "./IDotnsNameEscrowOld.sol";
-import {IDotnsRegistrarOld} from "../registrars/IDotnsRegistrarOld.sol";
-import {IDotnsProtocolRegistryOld} from "../registry/IDotnsProtocolRegistryOld.sol";
-import {DotnsConstantsOld} from "../utils/DotnsConstantsOld.sol";
+import {IDotnsNameEscrow} from "./IDotnsNameEscrow.sol";
+import {IDotnsNameEscrowRevocation} from "./IDotnsNameEscrowRevocation.sol";
+import {IDotnsNameEscrowGovernance} from "./IDotnsNameEscrowGovernance.sol";
+import {IDotnsRegistrar} from "../registrars/IDotnsRegistrar.sol";
+import {IDotnsRegistry} from "../registry/IDotnsRegistry.sol";
+import {IDotnsResolver} from "../resolvers/IDotnsResolver.sol";
+import {IDotnsContentResolver} from "../resolvers/IDotnsContentResolver.sol";
+import {IDotnsProtocolRegistry} from "../registry/IDotnsProtocolRegistry.sol";
+import {DotnsConstants} from "../utils/DotnsConstants.sol";
+import {SystemUtils} from "../utils/SystemUtils.sol";
 
 /// @title dotNS Name Escrow
 /// @notice Holds refundable deposits for registered names and manages the release/reclaim
@@ -23,17 +27,20 @@ import {DotnsConstantsOld} from "../utils/DotnsConstantsOld.sol";
 contract DotnsNameEscrowOld is
     Initializable,
     UUPSUpgradeable,
-    OwnableUpgradeable,
+    ProtocolOwnedUpgradeable,
     ReentrancyGuardTransient,
     ERC165Upgradeable,
     IERC721Receiver,
-    IDotnsNameEscrowOld
+    IDotnsNameEscrow,
+    IDotnsNameEscrowRevocation,
+    IDotnsNameEscrowGovernance
 {
-    /// @notice Maximum page size for releasedTokens pagination.
-    uint256 public constant MAX_RELEASED_PAGE_SIZE = 200;
+    /// @notice Maximum page size for releasedTokens pagination: the shared page ceiling.
+    uint256 public constant MAX_RELEASED_PAGE_SIZE = DotnsConstants.MAX_PAGE_SIZE;
 
-    /// @notice Maximum page size for pendingRefunds pagination and batch claims.
-    uint256 public constant MAX_REFUND_PAGE_SIZE = 200;
+    /// @notice Maximum page size for pendingRefunds pagination and batch claims: the shared page
+    /// ceiling.
+    uint256 public constant MAX_REFUND_PAGE_SIZE = DotnsConstants.MAX_PAGE_SIZE;
 
     /// @notice Upper bound on the configurable release-cooldown.
     /// @dev The cooldown gates only the release-to-withdraw delay, not the long-lived deposit lock
@@ -54,17 +61,15 @@ contract DotnsNameEscrowOld is
     ///      offers no protection at all, and one of zero length turns every release into an
     ///      immediate hand-off to whoever is watching. The floor keeps the window long enough to
     ///      span a holder being asleep or away for a day, so the guarantee survives any setting
-    ///      the owner is able to choose.
+    ///      Root or the maintainer account can choose.
     uint256 public constant MIN_REDEEM_WINDOW = 1 days;
 
     /// @notice The protocol registry for resolving sibling contract addresses.
-    IDotnsProtocolRegistryOld public protocolRegistry;
+    IDotnsProtocolRegistry public protocolRegistry;
 
     /// @notice Delay after release before the deposit withdrawal may be credited.
     /// @dev Forces a delay between `release` and `withdraw`. It does not bound reclaim: the
-    ///      release-to-reclaim boundary is `redeemWindow`, a separate and longer quantity. Also
-    ///      supplies the per-entry clock for time-locked refund credits, which is why raising it
-    ///      would slow every refund path and not just the deposit one.
+    ///      release-to-reclaim boundary is `redeemWindow`, a separate and longer quantity.
     uint256 public cooldown;
 
     /// @notice Total amount of a specific asset reserved across all positions.
@@ -81,30 +86,33 @@ contract DotnsNameEscrowOld is
     /// @notice Reverse lookup into `_releasedTokens` (one-based) for O(1) remove-by-swap.
     mapping(uint256 tokenId => uint256 indexPlusOne) private _releasedIndexPlusOne;
 
-    /// @notice Cumulative balance of non-refundable protocol fees; only accumulates.
-    /// @dev Credited by cross-paid registration fees and transfer fees. Never debited: protocol
-    ///      fees do not back refunds, which draw solely on the per-asset reserve.
+    /// @notice Protocol fee balance held by the escrow.
+    /// @dev Holds the transfer fees and cross-payer registration charges collected by earlier
+    ///      implementations. Nothing credits it, only governance spends it through
+    ///      `withdrawProtocolFees`, and refunds draw solely on the per-asset reserve.
     uint256 public protocolFees;
 
     /// @notice Pull-payment ledger storing each recipient's claimable refund balance.
     /// @dev Per-recipient isolation ensures a failing or reentrant receiver cannot block other
     ///      users' withdrawals. Used as the fallback path for registration overpayments whose
     ///      direct push back to `msg.sender` failed (because the caller is a contract that
-    ///      rejects incoming value).
+    ///      rejects incoming value); such a contract collects the balance through
+    ///      `claimWithdrawalTo`, naming an address that accepts it.
     mapping(address recipient => uint256 amount) private _pendingWithdrawals;
 
     /// @notice Time-locked refund ledger keyed by entryId.
-    /// @dev Every credit allocates a fresh entryId so per-entry cooldowns are independent and
-    ///      drip-feed credits cannot reset an existing entry's clock.
-    mapping(uint256 entryId => RefundEntry entry) private _refundEntries;
+    /// @dev Nothing credits new entries; the claim functions serve the entries already here.
+    mapping(uint256 entryId => RefundEntry entry) internal _refundEntries;
 
     /// @notice Per-recipient list of pending entryIds for paginated enumeration and batch claim.
-    mapping(address recipient => uint256[] entryIds) private _entriesByRecipient;
+    mapping(address recipient => uint256[] entryIds) internal _entriesByRecipient;
 
     /// @notice Reverse lookup into `_entriesByRecipient` (one-based) for O(1) remove-by-swap.
-    mapping(uint256 entryId => uint256 indexPlusOne) private _entryIndexPlusOne;
+    mapping(uint256 entryId => uint256 indexPlusOne) internal _entryIndexPlusOne;
 
-    /// @notice Monotonic counter assigning entryIds to new refund credits.
+    /// @notice Counter that assigned entryIds to refund credits.
+    /// @dev Nothing credits new entries, so it no longer moves. Kept so every later variable stays
+    ///      at its slot across an upgrade.
     uint256 private _nextEntryId;
 
     /// @notice Period after release during which only the previous holder may act.
@@ -147,13 +155,11 @@ contract DotnsNameEscrowOld is
     ///      updateRedeemWindow, which rejects any value below @custom:constant MIN_REDEEM_WINDOW
     ///      (@custom:reverts RedeemWindowTooShort) or above @custom:constant MAX_REDEEM_WINDOW
     ///      (@custom:reverts RedeemWindowTooLong), and emits @custom:emits RedeemWindowUpdated.
-    /// @param initialOwner Address that owns the contract once initialised.
     /// @param registry Protocol registry used to resolve registrar and controller addresses.
     /// @param cooldownSeconds Delay after release before the deposit withdrawal may be credited.
     /// @param redeemWindowSeconds Period after release in which only the previous holder may act.
     function initialize(
-        address initialOwner,
-        IDotnsProtocolRegistryOld registry,
+        IDotnsProtocolRegistry registry,
         uint256 cooldownSeconds,
         uint256 redeemWindowSeconds
     )
@@ -162,7 +168,6 @@ contract DotnsNameEscrowOld is
     {
         require(address(registry) != address(0), InvalidAsset());
 
-        __Ownable_init(initialOwner);
         __ERC165_init();
 
         protocolRegistry = registry;
@@ -170,21 +175,21 @@ contract DotnsNameEscrowOld is
         _updateRedeemWindow(redeemWindowSeconds);
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
-    function updateCooldown(uint256 newCooldown) public override onlyOwner {
+    /// @inheritdoc IDotnsNameEscrow
+    function updateCooldown(uint256 newCooldown) public override onlyRootOrMaintainer {
         _updateCooldown(newCooldown);
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
-    function updateRedeemWindow(uint256 newRedeemWindow) public override onlyOwner {
+    /// @inheritdoc IDotnsNameEscrow
+    function updateRedeemWindow(uint256 newRedeemWindow) public override onlyRootOrMaintainer {
         _updateRedeemWindow(newRedeemWindow);
     }
 
     /// @notice Validates and seeds the cooldown, without an ownership check.
     /// @dev Split from @custom:function updateCooldown so the initialiser can seed the value:
-    ///      the owner is now an explicit argument rather than the caller, so `onlyOwner` would
-    ///      reject the deployer mid-initialisation. Every caller either is `onlyOwner` or runs
-    ///      inside `initializer`.
+    ///      the initialiser runs inside the proxy constructor, where the caller is the deploying
+    ///      contract, so `onlyRootOrMaintainer` would reject it. Every caller either is
+    ///      `onlyRootOrMaintainer` or runs inside `initializer`.
     /// @param newCooldown Delay after release before the deposit withdrawal may be credited.
     function _updateCooldown(uint256 newCooldown) private {
         require(newCooldown != 0, InvalidCooldown());
@@ -216,7 +221,7 @@ contract DotnsNameEscrowOld is
         emit RedeemWindowUpdated(currentRedeemWindow, newRedeemWindow);
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function getReleasePosition(uint256 tokenId)
         external
         view
@@ -226,17 +231,17 @@ contract DotnsNameEscrowOld is
         position = _positions[tokenId];
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function releasedTokenCount() external view override returns (uint256 count) {
         count = _releasedTokens.length;
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function reserves(address asset) external view returns (uint256 amount) {
         amount = tokenReserved[asset];
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function releasedTokens(
         uint256 start,
         uint256 limit
@@ -262,7 +267,7 @@ contract DotnsNameEscrowOld is
         }
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function deposit(DepositParams calldata params) external payable override onlyController {
         // Reject mismatched amount/msg.value so callers cannot under-fund a position.
         require(msg.value == params.amount, InvalidAmount());
@@ -273,10 +278,9 @@ contract DotnsNameEscrowOld is
 
         ReleasePosition storage position = _positions[params.tokenId];
 
-        // Use `recipient` as the "is this slot funded?" sentinel so zero-amount
-        // positions (seeded by cross-paid registrations, which pay a fee rather than a deposit,
-        // and by grant-backed reserved registrations, which pay nothing) still count as present
-        // and cannot be re-seeded with a different recipient.
+        // Use `recipient` as the "is this slot funded?" sentinel so zero-amount positions (seeded
+        // by grant-backed reserved registrations, which pay nothing) still count as present and
+        // cannot be re-seeded with a different recipient.
         require(position.recipient == address(0), PositionAlreadyFunded(params.tokenId));
         require(!position.released, AlreadyReleased(params.tokenId));
 
@@ -289,7 +293,7 @@ contract DotnsNameEscrowOld is
         emit NativeDepositRecorded(params.tokenId, params.amount);
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function creditOverpayment(address recipient) external payable override onlyController {
         require(recipient != address(0), InvalidRecipient());
         require(msg.value != 0, InvalidAmount());
@@ -297,85 +301,35 @@ contract DotnsNameEscrowOld is
         emit OverpaymentRefunded(recipient, msg.value);
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
-    function depositProtocolFee(ProtocolFeeDepositParams calldata params)
-        external
-        payable
-        override
-        onlyController
-    {
-        require(msg.value > 0, InvalidAmount());
-
-        protocolFees += msg.value;
-
-        emit CrossTierFeePaid(
-            params.tokenId,
-            params.payer,
-            params.recipient,
-            msg.value,
-            /* isRegistration */
-            true
-        );
-    }
-
-    /// @inheritdoc IDotnsNameEscrowOld
-    function chargeTransferFee(ChargeTransferFeeParams calldata params)
-        external
-        payable
-        override
-        onlyRegistrar
-        returns (uint256 charged)
-    {
-        ReleasePosition storage position = _positions[params.tokenId];
+    /// @inheritdoc IDotnsNameEscrow
+    function rebindPosition(uint256 tokenId, address to) external override onlyRegistrar {
+        ReleasePosition storage position = _positions[tokenId];
         // Released positions are mid-lifecycle in escrow custody and must not be rebound; the
         // recipient is the original releaser who will claim the refund. The canonical transfer
         // path never reaches here for released tokens (`_update` short-circuits on escrow-touching
         // transfers) but the guard hardens the contract against a divergent registrar.
-        require(!position.released, AlreadyReleased(params.tokenId));
-
-        address priorRecipient = position.recipient;
-
-        uint256 fee = params.transferFee;
-        require(msg.value >= fee, InsufficientValue());
+        require(!position.released, AlreadyReleased(tokenId));
 
         // Deposits follow the NFT, not the depositor. When the position is funded the locked
         // deposit travels with the name; when it is a zero-amount lifecycle marker the marker
         // travels with it. In both cases the position is rebound to the new holder so only
         // the current holder can later release into escrow and claim the refund.
-        if (priorRecipient != address(0) && params.to != priorRecipient) {
-            position.recipient = params.to;
-        }
-
-        charged = fee;
-
-        if (fee > 0) {
-            protocolFees += fee;
-            emit CrossTierFeePaid(
-                params.tokenId,
-                params.payer,
-                params.to,
-                fee,
-                /* isRegistration */
-                false
-            );
-        }
-
-        uint256 overpayment = msg.value - fee;
-        if (overpayment > 0) {
-            _creditRefund(params.payer, overpayment, params.tokenId);
+        address priorRecipient = position.recipient;
+        if (priorRecipient != address(0) && to != priorRecipient) {
+            position.recipient = to;
         }
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function release(uint256 tokenId) external override nonReentrant {
-        IDotnsRegistrarOld registrar = _registrar();
+        IDotnsRegistrar registrar = _registrar();
 
         address currentOwner = registrar.ownerOf(tokenId);
 
         ReleasePosition storage position = _positions[tokenId];
         // Recipient is the canonical "is this position present?" sentinel; zero-amount positions
-        // seeded for cross-paid and grant-backed reserved registrations are still releasable so
-        // every minted name has a reachable lifecycle.
+        // seeded for grant-backed reserved registrations are still releasable so every minted name
+        // has a reachable lifecycle.
         require(position.recipient != address(0), DepositNotConfigured(tokenId));
         require(!position.released, AlreadyReleased(tokenId));
 
@@ -419,10 +373,43 @@ contract DotnsNameEscrowOld is
 
         _addReleasedToken(tokenId);
 
+        // Cleared once custody has moved, because the registry and the resolvers admit the escrow
+        // as the name's owner and need no escrow-specific authority to let it clear. Redeem and
+        // reclaim do not clear again: they hand back the name as release left it.
+        _clearName(tokenId, true);
+
         emit NameReleased(tokenId, msg.sender, asset, amount, availableAt, redeemUntil);
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @notice Clears, once, every name the escrow holds in custody that entered custody without
+    ///         being cleared.
+    /// @dev Release clears a name as it takes custody, and redeem and reclaim hand it back as it
+    ///      is, so a name that entered custody uncleared would otherwise leave it with its records.
+    ///      Meant to run as the post-upgrade call of `upgradeToAndCall`, so nothing can be
+    ///      redeemed or reclaimed between the upgrade and the clear. A deployment that never held
+    ///      such names never needs it. Root or the bootstrap owner (otherwise @custom:reverts
+    ///      OwnableUnauthorizedAccount) and callable once per proxy (@custom:reverts
+    ///      InvalidInitialization on a second call); it takes initializer version 2, so a later
+    ///      upgrade that needs a reinitializer starts at 3.
+    ///      It clears lazily only and deletes no record outright: deleting would release the
+    ///      storage deposit the holders paid to the signer of this call instead. Walks every name
+    ///      in custody in one call, so pass this call only when @custom:function releasedTokenCount
+    ///      is non-zero. Names released after that check lengthen the walk, and a walk too long for
+    ///      the call's weight reverts the whole upgrade. The bootstrap owner dry-runs the upgrade
+    /// in the block it is sent. Governance, whose call executes long after it is proposed, enacts
+    ///      a `utility.force_batch` of the upgrade with this call followed by the same upgrade
+    ///      without it: if the walk no longer fits, only the first fails, the upgrade still lands,
+    ///      and only the names released before it keep their records.
+    ///      Kept off @custom:interface IDotnsNameEscrow, so the interface id the escrow reports
+    ///      through ERC-165 stays the same.
+    function clearCustodyOnUpgrade() external onlyRootOrOwner reinitializer(2) {
+        uint256 count = _releasedTokens.length;
+        for (uint256 i; i < count; ++i) {
+            _clearName(_releasedTokens[i], false);
+        }
+    }
+
+    /// @inheritdoc IDotnsNameEscrow
     function withdraw(uint256 tokenId) external override nonReentrant {
         ReleasePosition storage position = _positions[tokenId];
 
@@ -461,9 +448,8 @@ contract DotnsNameEscrowOld is
         // Nothing to settle: return before touching `claimed`. That flag is what `redeem` reads to
         // decide whether the holder has already been paid for the name, so setting it here would
         // make a zero-amount `withdraw`, which pays nothing and emits nothing, silently forfeit
-        // the holder's right to recover their own name for no consideration at all. Cross-paid
-        // registrations seed exactly these positions, as does any name whose curve price is zero,
-        // and `withdraw` is a path holders will take.
+        // the holder's right to recover their own name for no consideration at all. Free
+        // registrations seed exactly these positions, and `withdraw` is a path holders will take.
         if (owed == 0) return;
 
         // Effects: from here the deposit really is being handed over, so the flag is set.
@@ -483,15 +469,33 @@ contract DotnsNameEscrowOld is
         emit RefundWithdrawn(tokenId, recipient, asset, owed);
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function claimWithdrawal() external override nonReentrant returns (uint256 amount) {
+        amount = _claimWithdrawal(msg.sender);
+    }
+
+    /// @inheritdoc IDotnsNameEscrow
+    function claimWithdrawalTo(address recipient)
+        external
+        override
+        nonReentrant
+        returns (uint256 amount)
+    {
+        require(recipient != address(0), InvalidRecipient());
+        amount = _claimWithdrawal(recipient);
+    }
+
+    /// @notice Pays the caller's whole pending balance to `recipient`.
+    /// @param recipient Address the balance is sent to.
+    /// @return amount Native amount sent.
+    function _claimWithdrawal(address recipient) internal returns (uint256 amount) {
         amount = _pendingWithdrawals[msg.sender];
         require(amount > 0, NoPendingWithdrawal());
 
         // Effects before interaction.
         _pendingWithdrawals[msg.sender] = 0;
 
-        (bool ok,) = payable(msg.sender).call{value: amount}("");
+        (bool ok,) = payable(recipient).call{value: amount}("");
         // tokenId is not meaningful here since a single pending balance can aggregate
         // multiple positions; surface 0 to keep the existing error shape.
         require(ok, RefundFailed(0));
@@ -499,12 +503,12 @@ contract DotnsNameEscrowOld is
         emit WithdrawalClaimed(msg.sender, amount);
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function pendingWithdrawal(address recipient) external view override returns (uint256 amount) {
         amount = _pendingWithdrawals[recipient];
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function claimRefund(uint256 entryId) external override nonReentrant returns (uint256 amount) {
         // Storage pointer over memory copy: only the fields we actually need are SLOAD-ed.
         RefundEntry storage entry = _refundEntries[entryId];
@@ -525,7 +529,7 @@ contract DotnsNameEscrowOld is
         emit RefundClaimed(msg.sender, entryId, amount);
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function claimRefundsBatch(uint256[] calldata entryIds)
         external
         override
@@ -553,12 +557,12 @@ contract DotnsNameEscrowOld is
         require(ok, RefundFailed(0));
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function pendingRefundCount(address recipient) external view override returns (uint256 count) {
         count = _entriesByRecipient[recipient].length;
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function pendingRefundIds(
         address recipient,
         uint256 offset,
@@ -584,7 +588,7 @@ contract DotnsNameEscrowOld is
         }
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function pendingRefunds(
         address recipient,
         uint256 offset,
@@ -616,7 +620,7 @@ contract DotnsNameEscrowOld is
         }
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function refundEntry(uint256 entryId)
         external
         view
@@ -624,37 +628,6 @@ contract DotnsNameEscrowOld is
         returns (RefundEntry memory entry)
     {
         entry = _refundEntries[entryId];
-    }
-
-    /// @notice Internal helper: allocate a new entryId and credit a refund to `recipient`.
-    /// @dev Assigns the next monotonic entryId, stores the entry, appends to the recipient's
-    /// enumeration array, and emits @custom:emits RefundCredited. The cooldown is read from the
-    /// configured `cooldown` storage value; @custom:constant MAX_COOLDOWN bounds it so the cast to
-    /// `uint64` cannot truncate for any plausible block timestamp.
-    function _creditRefund(
-        address recipient,
-        uint256 amount,
-        uint256 tokenId
-    )
-        internal
-        returns (uint256 entryId)
-    {
-        require(recipient != address(0), InvalidRecipient());
-        require(amount > 0, InvalidAmount());
-
-        entryId = ++_nextEntryId;
-        // forge-lint: disable-next-line(unsafe-typecast)
-        uint64 availableAt = uint64(block.timestamp + cooldown);
-
-        _refundEntries[entryId] = RefundEntry({
-            recipient: recipient, amount: amount, availableAt: availableAt, tokenId: tokenId
-        });
-
-        uint256[] storage list = _entriesByRecipient[recipient];
-        list.push(entryId);
-        _entryIndexPlusOne[entryId] = list.length;
-
-        emit RefundCredited(recipient, entryId, amount, availableAt, tokenId);
     }
 
     /// @notice Internal helper: delete a refund entry and swap-pop its slot in the recipient's
@@ -679,7 +652,7 @@ contract DotnsNameEscrowOld is
         delete _refundEntries[entryId];
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function reclaim(
         uint256 tokenId,
         address newOwner
@@ -690,6 +663,9 @@ contract DotnsNameEscrowOld is
         nonReentrant
     {
         require(isReclaimable(tokenId), NotReclaimable(tokenId));
+        // Custody belongs to a released position only, so the escrow cannot take the name as its
+        // new owner: no account could act as the recipient of the position seeded next.
+        require(newOwner != address(this), InvalidRecipient());
 
         ReleasePosition storage position = _positions[tokenId];
         address previousRecipient = position.recipient;
@@ -702,12 +678,54 @@ contract DotnsNameEscrowOld is
         delete _positions[tokenId];
         _removeReleasedToken(tokenId);
 
-        _registrar().safeTransferFrom(address(this), newOwner, tokenId);
+        // `transferFrom`, like the mint, which skips the receiver hook: a contract without
+        // `onERC721Received` can hold a reclaimed name as it can a freshly minted one.
+        _registrar().transferFrom(address(this), newOwner, tokenId);
 
         emit NameReclaimed(tokenId, previousRecipient, newOwner);
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrowRevocation
+    /// @dev Settles before deleting, as @custom:function reclaim does: the holder loses the name
+    ///      but keeps their claim on the deposit. `_settleDeposit` is a no-op for a zero-amount
+    ///      position and for one already withdrawn.
+    function revoke(uint256 tokenId)
+        external
+        override
+        onlyRegistrar
+        nonReentrant
+        returns (address recipient)
+    {
+        ReleasePosition storage position = _positions[tokenId];
+        recipient = position.recipient;
+        if (recipient == address(0)) return recipient;
+
+        _settleDeposit(position, tokenId, recipient);
+
+        delete _positions[tokenId];
+        _removeReleasedToken(tokenId);
+
+        emit PositionRevoked(tokenId, recipient);
+    }
+
+    /// @inheritdoc IDotnsNameEscrowGovernance
+    /// @dev Reads no `msg.sender`: a Root origin has no account behind it, so reading it traps.
+    function withdrawProtocolFees(address to, uint256 amount) external override nonReentrant {
+        require(SystemUtils.callerIsRoot(), NotRoot());
+        require(to != address(0), InvalidRecipient());
+        require(amount != 0, InvalidAmount());
+        uint256 available = protocolFees;
+        require(amount <= available, ProtocolFeesExceeded(amount, available));
+
+        protocolFees = available - amount;
+
+        (bool ok,) = payable(to).call{value: amount}("");
+        require(ok, ProtocolFeesTransferFailed(to));
+
+        emit ProtocolFeesWithdrawn(to, amount);
+    }
+
+    /// @inheritdoc IDotnsNameEscrow
     /// @dev `public` rather than `external` so `reclaim` can gate on it without a self-call, which
     ///      is what keeps the condition in one place instead of two.
     function isReclaimable(uint256 tokenId) public view override returns (bool reclaimable) {
@@ -731,7 +749,7 @@ contract DotnsNameEscrowOld is
         reclaimable = position.released && block.timestamp >= position.redeemableUntil;
     }
 
-    /// @inheritdoc IDotnsNameEscrowOld
+    /// @inheritdoc IDotnsNameEscrow
     function redeem(uint256 tokenId) external override nonReentrant {
         ReleasePosition storage position = _positions[tokenId];
 
@@ -744,7 +762,8 @@ contract DotnsNameEscrowOld is
             NotRedeemable(tokenId)
         );
 
-        // Restore the pre-release state and nothing more. Recipient, asset and amount are left
+        // Restore the position's pre-release state and nothing more; the records and subnames
+        // release cleared stay cleared. Recipient, asset and amount are left
         // untouched so the deposit stays locked against the name; clearing the clocks means a later
         // release starts a fresh pair rather than inheriting stale deadlines.
         position.released = false;
@@ -753,7 +772,9 @@ contract DotnsNameEscrowOld is
 
         _removeReleasedToken(tokenId);
 
-        _registrar().safeTransferFrom(address(this), msg.sender, tokenId);
+        // `transferFrom` for the same reason as in `reclaim`: a contract that could register
+        // and release the name can also take it back.
+        _registrar().transferFrom(address(this), msg.sender, tokenId);
 
         emit NameRedeemed(tokenId, msg.sender);
     }
@@ -780,7 +801,9 @@ contract DotnsNameEscrowOld is
 
     /// @inheritdoc ERC165Upgradeable
     function supportsInterface(bytes4 interfaceId) public view override returns (bool supported) {
-        supported = interfaceId == type(IDotnsNameEscrowOld).interfaceId
+        supported = interfaceId == type(IDotnsNameEscrow).interfaceId
+            || interfaceId == type(IDotnsNameEscrowRevocation).interfaceId
+            || interfaceId == type(IDotnsNameEscrowGovernance).interfaceId
             || interfaceId == type(IERC721Receiver).interfaceId
             || super.supportsInterface(interfaceId);
     }
@@ -796,20 +819,47 @@ contract DotnsNameEscrowOld is
         versionString = protocolRegistry.protocolVersion();
     }
 
+    /// @notice Clears every record and subname of a name the escrow holds.
+    /// @dev The address and the content hash are each one record per name, at a fixed place, so
+    ///      they are deleted outright when `deleteRecords` is set, and their storage deposit is
+    ///      released to the signer of the transaction. Text records and subnames cannot be listed,
+    ///      so the registry clear hides them at constant cost and their storage stays.
+    ///      A name with no registry record has nothing to clear, because records and subnames can
+    ///      only be written for a node the registry knows, and the registry admits no clear for a
+    ///      node it holds no record of. Such a name is skipped, so release, redeem and reclaim
+    ///      still work for it.
+    /// @param tokenId Token in custody; its node is `bytes32(tokenId)`.
+    /// @param deleteRecords Whether to delete the address and content hash outright.
+    function _clearName(uint256 tokenId, bool deleteRecords) internal {
+        IDotnsRegistry registry = IDotnsRegistry(protocolRegistry.get(DotnsConstants.REGISTRY));
+        bytes32 node = bytes32(tokenId);
+        if (!registry.recordExists(node)) return;
+
+        if (deleteRecords) {
+            address resolver = protocolRegistry.get(DotnsConstants.RESOLVER);
+            if (resolver != address(0)) IDotnsResolver(resolver).setAddress(node, address(0));
+            address contentResolver = protocolRegistry.get(DotnsConstants.CONTENT_RESOLVER);
+            if (contentResolver != address(0)) {
+                IDotnsContentResolver(contentResolver).setContenthash(node, "");
+            }
+        }
+        registry.clear(node);
+    }
+
     /// @notice Returns the configured registrar from the protocol registry.
-    function _registrar() internal view returns (IDotnsRegistrarOld registrar) {
-        registrar = IDotnsRegistrarOld(protocolRegistry.get(DotnsConstantsOld.REGISTRAR));
+    function _registrar() internal view returns (IDotnsRegistrar registrar) {
+        registrar = IDotnsRegistrar(protocolRegistry.get(DotnsConstants.REGISTRAR));
     }
 
     /// @notice Restricts calls to the configured controller from the protocol registry.
     function _onlyController() internal view {
-        address controller = protocolRegistry.get(DotnsConstantsOld.CONTROLLER);
+        address controller = protocolRegistry.get(DotnsConstants.CONTROLLER);
         require(msg.sender == controller, NotController(msg.sender));
     }
 
     /// @notice Restricts calls to the configured registrar from the protocol registry.
     function _onlyRegistrar() internal view {
-        address registrar = protocolRegistry.get(DotnsConstantsOld.REGISTRAR);
+        address registrar = protocolRegistry.get(DotnsConstants.REGISTRAR);
         require(msg.sender == registrar, NotRegistrar(msg.sender));
     }
 
@@ -839,6 +889,11 @@ contract DotnsNameEscrowOld is
         delete _releasedIndexPlusOne[tokenId];
     }
 
+    /// @inheritdoc ProtocolOwnedUpgradeable
+    function _protocolRegistryAddress() internal view override returns (address registry) {
+        return address(protocolRegistry);
+    }
+
     /// @inheritdoc UUPSUpgradeable
-    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+    function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner {}
 }

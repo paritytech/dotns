@@ -7,6 +7,7 @@
   "scripts": {
     "test": "forge test -vvvvv",
     "test:fork": "./scripts/shell/fork-tests.sh",
+    "root-call": "bun scripts/js/root-call.mjs",
     "deploy": "./scripts/deploy/run.sh",
     "deploy:anvil": "forge clean && forge build && ./scripts/deploy/run.sh",
     "deploy:testnet": "./scripts/deploy/run.sh '--timeout 1000'",

@@ -50,4 +50,4 @@ jobs:
       - run: bun install
 
       - name: Compare with the code Paseo Asset Hub Next runs
-        run: ./scripts/deploy/check-storage-layout.sh upgrades/paseo-nv2-v1.1.0
+        run: ./scripts/deploy/check-storage-layout.sh upgrades/paseo-nv2-v2.0.1

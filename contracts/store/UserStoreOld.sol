@@ -5,8 +5,9 @@ pragma solidity ^0.8.34;
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 
 import {IDotnsStore} from "./IDotnsStore.sol";
-import {IUserStoreOld} from "./IUserStoreOld.sol";
-import {IDotnsProtocolRegistryOld} from "../registry/IDotnsProtocolRegistryOld.sol";
+import {IUserStore} from "./IUserStore.sol";
+import {IDotnsProtocolRegistry} from "../registry/IDotnsProtocolRegistry.sol";
+import {DotnsConstants} from "../utils/DotnsConstants.sol";
 
 /// @title UserStore
 /// @notice Permanent per-user generic key/value store with per-key history.
@@ -20,7 +21,7 @@ import {IDotnsProtocolRegistryOld} from "../registry/IDotnsProtocolRegistryOld.s
 ///      `keccak256("eip1967.proxy.beacon") - 1`, which is non-sequential and cannot collide
 ///      with this contract's sequential storage slots.
 /// @custom:security-contact admin@parity.io
-contract UserStoreOld is Initializable, IUserStoreOld {
+contract UserStoreOld is Initializable, IUserStore {
     /// @dev Permanent user this store belongs to. Set in `initialize`.
     address private _owner;
 
@@ -62,7 +63,7 @@ contract UserStoreOld is Initializable, IUserStoreOld {
         _disableInitializers();
     }
 
-    /// @inheritdoc IUserStoreOld
+    /// @inheritdoc IUserStore
     function initialize(address user_, address protocolRegistry_) external override initializer {
         require(user_ != address(0), InvalidUser(user_));
         require(protocolRegistry_ != address(0), InvalidProtocolRegistry(protocolRegistry_));
@@ -70,14 +71,15 @@ contract UserStoreOld is Initializable, IUserStoreOld {
         _protocolRegistry = protocolRegistry_;
     }
 
-    /// @inheritdoc IUserStoreOld
+    /// @inheritdoc IUserStore
     function protocolRegistry() external view override returns (address protocolRegistry_) {
         return _protocolRegistry;
     }
 
-    /// @inheritdoc IUserStoreOld
+    /// @inheritdoc IUserStore
     function setValue(bytes32 key, bytes calldata value) external override onlyOwner {
         require(key != bytes32(0), InvalidKey());
+        require(value.length <= DotnsConstants.MAX_VALUE_BYTES, ValueTooLong(value.length));
 
         bytes storage prev = _current[key];
         if (prev.length != 0) {
@@ -100,22 +102,22 @@ contract UserStoreOld is Initializable, IUserStoreOld {
         return _owner;
     }
 
-    /// @inheritdoc IUserStoreOld
+    /// @inheritdoc IUserStore
     function getValue(bytes32 key) external view override returns (bytes memory value) {
         return _current[key];
     }
 
-    /// @inheritdoc IUserStoreOld
+    /// @inheritdoc IUserStore
     function hasValue(bytes32 key) external view override returns (bool present) {
         return _current[key].length != 0;
     }
 
-    /// @inheritdoc IUserStoreOld
+    /// @inheritdoc IUserStore
     function getHistoryCount(bytes32 key) external view override returns (uint256 count) {
         return _history[key].length;
     }
 
-    /// @inheritdoc IUserStoreOld
+    /// @inheritdoc IUserStore
     function getHistoryAt(
         bytes32 key,
         uint256 index
@@ -128,7 +130,7 @@ contract UserStoreOld is Initializable, IUserStoreOld {
         return _history[key][index];
     }
 
-    /// @inheritdoc IUserStoreOld
+    /// @inheritdoc IUserStore
     function getHistory(
         bytes32 key,
         uint256 offset,
@@ -146,6 +148,7 @@ contract UserStoreOld is Initializable, IUserStoreOld {
         }
 
         uint256 available = total - offset;
+        if (limit > DotnsConstants.MAX_PAGE_SIZE) limit = DotnsConstants.MAX_PAGE_SIZE;
         uint256 count = limit < available ? limit : available;
 
         entries = new Entry[](count);
@@ -154,17 +157,17 @@ contract UserStoreOld is Initializable, IUserStoreOld {
         }
     }
 
-    /// @inheritdoc IUserStoreOld
+    /// @inheritdoc IUserStore
     function getKeyCount() external view override returns (uint256 count) {
         return _keyList.length;
     }
 
-    /// @inheritdoc IUserStoreOld
+    /// @inheritdoc IUserStore
     function getKeyAt(uint256 index) external view override returns (bytes32 key) {
         return _keyList[index];
     }
 
-    /// @inheritdoc IUserStoreOld
+    /// @inheritdoc IUserStore
     function getKeys(
         uint256 offset,
         uint256 limit
@@ -180,6 +183,7 @@ contract UserStoreOld is Initializable, IUserStoreOld {
         }
 
         uint256 available = total - offset;
+        if (limit > DotnsConstants.MAX_PAGE_SIZE) limit = DotnsConstants.MAX_PAGE_SIZE;
         uint256 count = limit < available ? limit : available;
 
         keys = new bytes32[](count);
@@ -200,7 +204,7 @@ contract UserStoreOld is Initializable, IUserStoreOld {
     ///         this instance predates the registry pointer.
     function version() external view virtual returns (string memory versionString) {
         if (_protocolRegistry == address(0)) return "";
-        versionString = IDotnsProtocolRegistryOld(_protocolRegistry).protocolVersion();
+        versionString = IDotnsProtocolRegistry(_protocolRegistry).protocolVersion();
     }
 
     /// @notice Internal owner check deferred from the `onlyOwner` modifier.

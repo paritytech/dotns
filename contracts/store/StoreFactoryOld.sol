@@ -4,20 +4,20 @@ pragma solidity ^0.8.34;
 
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import {
-    OwnableUpgradeable
-} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {ProtocolOwnedUpgradeable} from "../utils/ProtocolOwnedUpgradeable.sol";
 import {BeaconProxy} from "@openzeppelin/contracts/proxy/beacon/BeaconProxy.sol";
 import {UpgradeableBeacon} from "@openzeppelin/contracts/proxy/beacon/UpgradeableBeacon.sol";
 
-import {IStoreFactoryOld} from "./IStoreFactoryOld.sol";
+import {IStoreFactory} from "./IStoreFactory.sol";
 import {IDotnsStore} from "./IDotnsStore.sol";
-import {ILabelStoreOld} from "./ILabelStoreOld.sol";
-import {IUserStoreOld} from "./IUserStoreOld.sol";
+import {ILabelStore} from "./ILabelStore.sol";
+import {IUserStore} from "./IUserStore.sol";
 import {LabelStoreOld} from "./LabelStoreOld.sol";
 import {UserStoreOld} from "./UserStoreOld.sol";
-import {IDotnsProtocolRegistryOld} from "../registry/IDotnsProtocolRegistryOld.sol";
-import {StoreAuthOld} from "../utils/StoreAuthOld.sol";
+import {IDotnsProtocolRegistry} from "../registry/IDotnsProtocolRegistry.sol";
+import {StoreAuth} from "../utils/StoreAuth.sol";
+import {SystemUtils} from "../utils/SystemUtils.sol";
+import {DotnsConstants} from "../utils/DotnsConstants.sol";
 
 /// @title StoreFactory
 /// @notice Factory for the two per-user dotNS store types, sharing one factory contract and two
@@ -33,7 +33,12 @@ import {StoreAuthOld} from "../utils/StoreAuthOld.sol";
 ///      proxy storage, so the factory is upgraded in place: the bindings cannot be exported, so
 ///      a replacement reached by re-pointing `STORE_FACTORY` would start with an empty directory.
 /// @custom:security-contact admin@parity.io
-contract StoreFactoryOld is Initializable, UUPSUpgradeable, OwnableUpgradeable, IStoreFactoryOld {
+contract StoreFactoryOld is
+    Initializable,
+    UUPSUpgradeable,
+    ProtocolOwnedUpgradeable,
+    IStoreFactory
+{
     /// @notice Beacon backing every `LabelStore` proxy.
     /// @dev Public getter name is interface-constrained by @custom:contract IStoreFactory.
     address public override labelStoreBeacon;
@@ -61,7 +66,7 @@ contract StoreFactoryOld is Initializable, UUPSUpgradeable, OwnableUpgradeable, 
     /// @dev Reserved storage space to allow for layout changes in future upgrades.
     uint256[50] private __gap;
 
-    /// @notice Restricts `deployLabelStoreFor` to the owner or a component named in
+    /// @notice Restricts `deployLabelStoreFor` to Root, the bootstrap owner or a component named in
     /// @custom:function StoreAuth.isStoreWriter.
     modifier onlyOwnerOrProtocol() {
         _onlyOwnerOrProtocol();
@@ -85,16 +90,12 @@ contract StoreFactoryOld is Initializable, UUPSUpgradeable, OwnableUpgradeable, 
     ///      carries no ordering dependency on a prior deploy and exposes no argument through which
     ///      a mismatched implementation could reach a beacon. `protocolRegistry_` must be
     ///      non-zero, otherwise @custom:reverts InvalidProtocolRegistry.
-    /// @param initialOwner Account that owns this factory and can upgrade it and the store
-    ///        implementations.
     /// @param protocolRegistry_ The protocol registry for writer auth on label stores.
-    function initialize(address initialOwner, address protocolRegistry_) external initializer {
-        __Ownable_init(initialOwner);
-
+    function initialize(address protocolRegistry_) external initializer {
         require(protocolRegistry_ != address(0), InvalidProtocolRegistry(protocolRegistry_));
         // Probing the registry rejects a wrong address here rather than at the first store deploy,
         // and is what catches the two address arguments being passed the wrong way round.
-        IDotnsProtocolRegistryOld(protocolRegistry_).isRegisteredAddress(address(0));
+        IDotnsProtocolRegistry(protocolRegistry_).isRegisteredAddress(address(0));
 
         protocolRegistry = protocolRegistry_;
         labelStoreBeacon =
@@ -102,7 +103,7 @@ contract StoreFactoryOld is Initializable, UUPSUpgradeable, OwnableUpgradeable, 
         userStoreBeacon = address(new UpgradeableBeacon(address(new UserStoreOld()), address(this)));
     }
 
-    /// @inheritdoc IStoreFactoryOld
+    /// @inheritdoc IStoreFactory
     function deployLabelStoreFor(address user)
         external
         override
@@ -112,7 +113,7 @@ contract StoreFactoryOld is Initializable, UUPSUpgradeable, OwnableUpgradeable, 
         require(user != address(0), InvalidUser(user));
         require(_labelStores[user] == address(0), AlreadyDeployed(user, _labelStores[user]));
 
-        bytes memory initData = abi.encodeCall(ILabelStoreOld.initialize, (user, protocolRegistry));
+        bytes memory initData = abi.encodeCall(ILabelStore.initialize, (user, protocolRegistry));
         store = address(new BeaconProxy(labelStoreBeacon, initData));
         require(IDotnsStore(store).owner() == user, ImplementationBindingMismatch());
         _labelStores[user] = store;
@@ -121,17 +122,17 @@ contract StoreFactoryOld is Initializable, UUPSUpgradeable, OwnableUpgradeable, 
         emit LabelStoreDeployed(user, store);
     }
 
-    /// @inheritdoc IStoreFactoryOld
+    /// @inheritdoc IStoreFactory
     function getLabelStore(address user) external view override returns (address store) {
         return _labelStores[user];
     }
 
-    /// @inheritdoc IStoreFactoryOld
+    /// @inheritdoc IStoreFactory
     function getLabelStoreCount() external view override returns (uint256 count) {
         return _labelStoreList.length;
     }
 
-    /// @inheritdoc IStoreFactoryOld
+    /// @inheritdoc IStoreFactory
     function getLabelStores(
         uint256 offset,
         uint256 limit
@@ -144,19 +145,19 @@ contract StoreFactoryOld is Initializable, UUPSUpgradeable, OwnableUpgradeable, 
         stores = _paginateAddresses(_labelStoreList, offset, limit);
     }
 
-    /// @inheritdoc IStoreFactoryOld
+    /// @inheritdoc IStoreFactory
     function upgradeLabelStoreImplementation(address newImplementation)
         external
         override
-        onlyOwner
+        onlyRootOrOwner
     {
         require(newImplementation != address(0), InvalidImplementation(newImplementation));
-        ILabelStoreOld(newImplementation).protocolRegistry();
+        ILabelStore(newImplementation).protocolRegistry();
         UpgradeableBeacon(labelStoreBeacon).upgradeTo(newImplementation);
         emit LabelStoreImplementationUpgraded(newImplementation);
     }
 
-    /// @inheritdoc IStoreFactoryOld
+    /// @inheritdoc IStoreFactory
     function claimUserStore() external override returns (address store) {
         require(
             _userStores[msg.sender] == address(0),
@@ -164,7 +165,7 @@ contract StoreFactoryOld is Initializable, UUPSUpgradeable, OwnableUpgradeable, 
         );
 
         bytes memory initData =
-            abi.encodeCall(IUserStoreOld.initialize, (msg.sender, protocolRegistry));
+            abi.encodeCall(IUserStore.initialize, (msg.sender, protocolRegistry));
         store = address(new BeaconProxy(userStoreBeacon, initData));
         require(IDotnsStore(store).owner() == msg.sender, ImplementationBindingMismatch());
         _userStores[msg.sender] = store;
@@ -173,17 +174,17 @@ contract StoreFactoryOld is Initializable, UUPSUpgradeable, OwnableUpgradeable, 
         emit UserStoreClaimed(msg.sender, store);
     }
 
-    /// @inheritdoc IStoreFactoryOld
+    /// @inheritdoc IStoreFactory
     function getUserStore(address user) external view override returns (address store) {
         return _userStores[user];
     }
 
-    /// @inheritdoc IStoreFactoryOld
+    /// @inheritdoc IStoreFactory
     function getUserStoreCount() external view override returns (uint256 count) {
         return _userStoreList.length;
     }
 
-    /// @inheritdoc IStoreFactoryOld
+    /// @inheritdoc IStoreFactory
     function getUserStores(
         uint256 offset,
         uint256 limit
@@ -196,10 +197,14 @@ contract StoreFactoryOld is Initializable, UUPSUpgradeable, OwnableUpgradeable, 
         stores = _paginateAddresses(_userStoreList, offset, limit);
     }
 
-    /// @inheritdoc IStoreFactoryOld
-    function upgradeUserStoreImplementation(address newImplementation) external override onlyOwner {
+    /// @inheritdoc IStoreFactory
+    function upgradeUserStoreImplementation(address newImplementation)
+        external
+        override
+        onlyRootOrOwner
+    {
         require(newImplementation != address(0), InvalidImplementation(newImplementation));
-        IUserStoreOld(newImplementation).protocolRegistry();
+        IUserStore(newImplementation).protocolRegistry();
         UpgradeableBeacon(userStoreBeacon).upgradeTo(newImplementation);
         emit UserStoreImplementationUpgraded(newImplementation);
     }
@@ -212,16 +217,23 @@ contract StoreFactoryOld is Initializable, UUPSUpgradeable, OwnableUpgradeable, 
     ///      registry.
     /// @return versionString Declared release as bare semver, empty when never declared.
     function version() external view virtual returns (string memory versionString) {
-        versionString = IDotnsProtocolRegistryOld(protocolRegistry).protocolVersion();
+        versionString = IDotnsProtocolRegistry(protocolRegistry).protocolVersion();
+    }
+
+    /// @inheritdoc ProtocolOwnedUpgradeable
+    function _protocolRegistryAddress() internal view override returns (address registry) {
+        return protocolRegistry;
     }
 
     /// @inheritdoc UUPSUpgradeable
-    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+    function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner {}
 
     /// @notice Internal authorisation check deferred from the `onlyOwnerOrProtocol` modifier.
+    /// @dev Checks Root first, so a Root dispatch never reads `msg.sender`.
     function _onlyOwnerOrProtocol() internal view {
+        if (SystemUtils.tryCallerIsRoot()) return;
         if (msg.sender == owner()) return;
-        require(StoreAuthOld.isStoreWriter(protocolRegistry, msg.sender), NotAuthorised(msg.sender));
+        require(StoreAuth.isStoreWriter(protocolRegistry, msg.sender), NotAuthorised(msg.sender));
     }
 
     /// @notice Shared pagination helper used by `getLabelStores` and `getUserStores`.
@@ -243,6 +255,7 @@ contract StoreFactoryOld is Initializable, UUPSUpgradeable, OwnableUpgradeable, 
         if (offset >= total) return new address[](0);
 
         uint256 available = total - offset;
+        if (limit > DotnsConstants.MAX_PAGE_SIZE) limit = DotnsConstants.MAX_PAGE_SIZE;
         uint256 count = limit < available ? limit : available;
 
         slice = new address[](count);

@@ -4,21 +4,19 @@ pragma solidity ^0.8.34;
 
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import {
-    OwnableUpgradeable
-} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {ProtocolOwnedUpgradeable} from "../utils/ProtocolOwnedUpgradeable.sol";
 import {
     ERC165Upgradeable
 } from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
 import {StringUtils} from "../utils/StringUtils.sol";
-import {SystemUtilsOld} from "../utils/SystemUtilsOld.sol";
-import {IPopRulesOld} from "./IPopRulesOld.sol";
-import {PopClassificationOld} from "./PopClassificationOld.sol";
-import {IDotnsCostModelRegistryOld} from "./IDotnsCostModelRegistryOld.sol";
-import {IDotnsProtocolRegistryOld} from "../registry/IDotnsProtocolRegistryOld.sol";
+import {SystemUtils} from "../utils/SystemUtils.sol";
+import {IPopRules} from "./IPopRules.sol";
+import {PopClassification} from "./PopClassification.sol";
+import {IDotnsCostModelRegistry} from "./IDotnsCostModelRegistry.sol";
+import {IDotnsProtocolRegistry} from "../registry/IDotnsProtocolRegistry.sol";
 import {IDotnsController} from "../registrars/IDotnsController.sol";
 import {DotnsRegistrarOld} from "../registrars/DotnsRegistrarOld.sol";
-import {DotnsConstantsOld} from "../utils/DotnsConstantsOld.sol";
+import {DotnsConstants} from "../utils/DotnsConstants.sol";
 import {IPersonhood} from "../external/personhood/IPersonhood.sol";
 
 /// @title PopRules
@@ -40,9 +38,9 @@ import {IPersonhood} from "../external/personhood/IPersonhood.sol";
 contract PopRulesOld is
     Initializable,
     UUPSUpgradeable,
-    OwnableUpgradeable,
+    ProtocolOwnedUpgradeable,
     ERC165Upgradeable,
-    IPopRulesOld
+    IPopRules
 {
     using StringUtils for *;
 
@@ -53,7 +51,7 @@ contract PopRulesOld is
     uint256 public constant MAX_RESERVATION_TIME = 12 weeks;
 
     /// @notice Protocol-level address registry for all dotNS contracts.
-    IDotnsProtocolRegistryOld public protocolRegistry;
+    IDotnsProtocolRegistry public protocolRegistry;
 
     /// @notice Whether the public paid path may register names shorter than nine characters.
     ///         Closed by default; only governance opens it.
@@ -77,31 +75,24 @@ contract PopRulesOld is
     /// @dev Runs once behind the proxy; subsequent calls trigger @custom:reverts
     ///      InvalidInitialization via the `initializer` modifier. Amounts come from the cost model
     ///      registered under `DotnsConstants.COST_MODEL`, so no price is seeded here.
-    /// @param initialOwner Address that owns the contract once initialised.
     /// @param registry Protocol-level address registry used to resolve sibling contracts.
-    function initialize(
-        address initialOwner,
-        IDotnsProtocolRegistryOld registry
-    )
-        public
-        initializer
-    {
-        __Ownable_init(initialOwner);
+    function initialize(IDotnsProtocolRegistry registry) public initializer {
         __ERC165_init();
+        _requireProtocolRegistry(address(registry));
         protocolRegistry = registry;
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function setShortNamesEnabled(bool enabled) external override {
         // Opening the short-name band to the public path is a governance decision, so it is gated
         // on a substrate Root origin rather than the owner. `msg.sender` is deliberately not read:
         // a Root origin has no account behind it, so reading it would trap.
-        require(SystemUtilsOld.originIsRoot(), NotRoot());
+        require(SystemUtils.callerIsRoot(), NotRoot());
         shortNamesEnabled = enabled;
         emit ShortNamesEnabledUpdated(enabled);
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function classifyName(string calldata name)
         external
         pure
@@ -112,7 +103,7 @@ contract PopRulesOld is
         (requirement, message,) = _classifyValidatedName(name);
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function reserveBaseName(
         string calldata baseName,
         address userAddress
@@ -130,14 +121,14 @@ contract PopRulesOld is
         _writeReservation(baseName, userAddress);
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function isBaseName(string calldata baseName) external pure override returns (bool isBase) {
         _requireLabel(baseName);
         uint256 digits = _countTrailingDigits(baseName);
         return digits == 0;
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function getBaseNameReservation(string calldata baseName)
         external
         view
@@ -149,7 +140,7 @@ contract PopRulesOld is
         return (reserved.owner, reserved.expires);
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function isBaseNameReserved(string calldata baseName)
         external
         view
@@ -161,7 +152,7 @@ contract PopRulesOld is
         return (_isLive(reservation), reservation.owner, reservation.expires);
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function priceWithCheck(
         string calldata name,
         address userAddress
@@ -174,7 +165,7 @@ contract PopRulesOld is
         return _priceWithCheck(name, userAddress, false, 0);
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function priceWithCheckAtVersion(
         string calldata name,
         address userAddress,
@@ -188,7 +179,7 @@ contract PopRulesOld is
         return _priceWithCheck(name, userAddress, true, pricingVersionValue);
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function priceWithoutCheck(
         string calldata name,
         address userAddress
@@ -201,7 +192,7 @@ contract PopRulesOld is
         return _priceWithoutCheck(name, userAddress, false, 0);
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function priceWithoutCheckAtVersion(
         string calldata name,
         address userAddress,
@@ -283,51 +274,24 @@ contract PopRulesOld is
 
         if (_isLive(reservation)) {
             metadata.message = "Reserved for a device-name holder's personhood claim";
-            metadata.status = IPopRulesOld.PopStatus.Reserved;
+            metadata.status = IPopRules.PopStatus.Reserved;
         }
 
         return metadata;
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function price(string calldata name) external view override returns (uint256) {
         _requireLabel(name);
         return _priceValidatedName(_validatedBaseLength(name));
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function pricingVersion() external view override returns (uint256 modelVersion) {
         return _costModelRegistry().currentVersion();
     }
 
-    /// @inheritdoc IPopRulesOld
-    function transferFloor(
-        string calldata name,
-        address from,
-        address to
-    )
-        external
-        view
-        override
-        returns (uint256 floor)
-    {
-        _requireLabel(name);
-        if (from == to) return 0;
-        (PopStatus required,, uint256 baseLength) = _classifyValidatedName(name);
-        uint256 ownPrice = _priceValidatedName(baseLength);
-
-        PopStatus toTier = _personhoodTier(to);
-        uint256 reachComponent = _meetsReach(required, toTier) ? 0 : ownPrice;
-
-        PopStatus fromTier = _personhoodTier(from);
-        // `_personhoodTier` never returns Reserved, so users are in {NoStatus, Devicehood,
-        // Personhood} and enum comparison reflects tier ordering directly.
-        uint256 downgradeComponent = toTier < fromTier ? ownPrice : 0;
-
-        return reachComponent > downgradeComponent ? reachComponent : downgradeComponent;
-    }
-
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function popStatusOf(address account) external view override returns (PopStatus tier) {
         return _personhoodTier(account);
     }
@@ -340,29 +304,24 @@ contract PopRulesOld is
     ///      Anything outside that range collapses to `NoStatus` so a future tier addition fails
     ///      closed instead of silently being treated as a higher level than it actually is.
     function _personhoodTier(address account) private view returns (PopStatus) {
-        IPersonhood.PersonhoodInfo memory info = IPersonhood(DotnsConstantsOld.PERSONHOOD)
-            .personhoodStatus(account, DotnsConstantsOld.PERSONHOOD_CONTEXT);
+        IPersonhood.PersonhoodInfo memory info = IPersonhood(DotnsConstants.PERSONHOOD)
+            .personhoodStatus(account, DotnsConstants.PERSONHOOD_CONTEXT);
         if (info.status == 2) return PopStatus.Personhood;
         if (info.status == 1) return PopStatus.Devicehood;
         return PopStatus.NoStatus;
     }
 
     /// @notice Single canonical "is `userStatus` at reach for `required`?" predicate.
-    /// @dev Both `priceWithCheck` and `transferFloor` build on this so the tier-eligibility rule
-    /// lives in exactly one place and the callers cannot disagree about who clears a given label.
-    /// `_personhoodTier` never returns `Reserved`, so `userStatus` is in `{NoStatus, Devicehood,
-    /// Personhood}` and the enum comparison reflects tier ordering directly. A `Reserved`
-    /// `required` (governance label) is unreachable by any verified user, so the comparison returns
-    /// false and the caller charges the friction fee, providing defence-in-depth if a Reserved
-    /// label ever enters circulation.
+    /// @dev `_personhoodTier` never returns `Reserved`, so `userStatus` is in `{NoStatus,
+    /// Devicehood, Personhood}` and the enum comparison reflects tier ordering directly. A
+    /// `Reserved` `required` (governance label) is unreachable by any verified user, so the
+    /// comparison returns false.
     function _meetsReach(PopStatus required, PopStatus userStatus) private pure returns (bool) {
         return userStatus >= required;
     }
 
     /// @notice Amount for a base length at the current cost-model version.
     /// @dev The cost-model registry owns the curve; this contract passes it only the base length.
-    ///      The call is a view because it runs on the ERC721 transfer floor read through
-    ///      @custom:function transferFloor.
     function _priceValidatedName(uint256 baseLength) internal view returns (uint256 priceValue) {
         return _costModelRegistry().priceForBaseLength(baseLength);
     }
@@ -385,10 +344,10 @@ contract PopRulesOld is
     /// @notice Resolves the cost-model registry registered under `DotnsConstants.COST_MODEL`.
     /// @dev @custom:reverts PopError when no registry is configured, so a pricing read fails closed
     ///      rather than resolving through the zero address.
-    function _costModelRegistry() private view returns (IDotnsCostModelRegistryOld registry) {
-        address configured = protocolRegistry.get(DotnsConstantsOld.COST_MODEL);
+    function _costModelRegistry() private view returns (IDotnsCostModelRegistry registry) {
+        address configured = protocolRegistry.get(DotnsConstants.COST_MODEL);
         require(configured != address(0), PopError("Cost model not configured"));
-        return IDotnsCostModelRegistryOld(configured);
+        return IDotnsCostModelRegistry(configured);
     }
 
     /// @notice Reverts a public paid registration of a base length below nine while the short-name
@@ -409,7 +368,7 @@ contract PopRulesOld is
     ///      ordinary label, where they are part of the name: `web3` is a four-character word,
     ///      not `web` with a counter.
     function _baseNameEnd(string calldata name) private pure returns (uint256 end) {
-        end = PopClassificationOld.baseNameEnd(name);
+        end = PopClassification.baseNameEnd(name);
     }
 
     /// @notice The base length that pricing and classification both use to place a name in its
@@ -447,7 +406,7 @@ contract PopRulesOld is
         pure
         returns (uint256 digitCount)
     {
-        digitCount = PopClassificationOld.countTrailingDigits(label);
+        digitCount = PopClassification.countTrailingDigits(label);
     }
 
     /// @notice Returns `name`'s base name: a device name without its allocated suffix, or any
@@ -475,7 +434,7 @@ contract PopRulesOld is
         pure
         returns (PopStatus requirement, string memory message, uint256 baseLength)
     {
-        (requirement, message, baseLength) = PopClassificationOld.classify(name);
+        (requirement, message, baseLength) = PopClassification.classify(name);
     }
 
     /// @notice Requires `baseName` to be a canonical DNS label, carrying no separator.
@@ -507,11 +466,16 @@ contract PopRulesOld is
         override
         returns (bool supported)
     {
-        return interfaceId == type(IPopRulesOld).interfaceId || super.supportsInterface(interfaceId);
+        return interfaceId == type(IPopRules).interfaceId || super.supportsInterface(interfaceId);
+    }
+
+    /// @inheritdoc ProtocolOwnedUpgradeable
+    function _protocolRegistryAddress() internal view override returns (address registry) {
+        return address(protocolRegistry);
     }
 
     /// @inheritdoc UUPSUpgradeable
-    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+    function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner {}
 
     /// @notice Returns the release this network declares it runs, read live from the protocol
     ///         registry so every dotNS contract reports one synchronised value.
@@ -527,11 +491,11 @@ contract PopRulesOld is
     /// @notice Ensures the caller is any controller authorised on the registrar.
     function _onlyRegistry() internal view {
         DotnsRegistrarOld registrar =
-            DotnsRegistrarOld(protocolRegistry.get(DotnsConstantsOld.REGISTRAR));
+            DotnsRegistrarOld(protocolRegistry.get(DotnsConstants.REGISTRAR));
         require(registrar.controllers(IDotnsController(msg.sender)), NotRegistry());
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function reserveBaseNameForPop(
         string calldata baseName,
         address userAddress
@@ -548,7 +512,7 @@ contract PopRulesOld is
         _writeReservation(baseName, userAddress);
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function stripDigits(string calldata name)
         external
         pure
@@ -559,7 +523,7 @@ contract PopRulesOld is
         return _stripDigits(name);
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function releaseBaseName(string calldata baseName) external override onlyRegistry {
         _requireBaseName(baseName);
         require(
@@ -581,7 +545,7 @@ contract PopRulesOld is
         emit BaseNameReleased(baseName);
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function reassignBaseNameForPop(
         string calldata baseName,
         address userAddress
@@ -614,7 +578,7 @@ contract PopRulesOld is
         emit BaseNameReserved(baseName, userAddress, expiryTime);
     }
 
-    /// @inheritdoc IPopRulesOld
+    /// @inheritdoc IPopRules
     function releaseReservationForReclaim(
         string calldata baseName,
         address expectedOwner

@@ -4,9 +4,7 @@ pragma solidity ^0.8.34;
 
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import {
-    OwnableUpgradeable
-} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {ProtocolOwnedUpgradeable} from "../utils/ProtocolOwnedUpgradeable.sol";
 import {
     ERC165Upgradeable
 } from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
@@ -14,22 +12,24 @@ import {IERC165} from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
 
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
-import {IDotnsPopControllerOld} from "./IDotnsPopControllerOld.sol";
-import {IDotnsPopControllerLegacyOld} from "./IDotnsPopControllerLegacyOld.sol";
-import {IDotnsRegistrarOld} from "./IDotnsRegistrarOld.sol";
-import {IDotnsProtocolRegistryOld} from "../registry/IDotnsProtocolRegistryOld.sol";
-import {IDotnsPopResolverOld} from "../resolvers/IDotnsPopResolverOld.sol";
-import {IPopRulesOld} from "../pop/IPopRulesOld.sol";
-import {PopClassificationOld} from "../pop/PopClassificationOld.sol";
-import {IStoreFactoryOld} from "../store/IStoreFactoryOld.sol";
-import {ILabelStoreOld} from "../store/ILabelStoreOld.sol";
+import {IDotnsPopController} from "./IDotnsPopController.sol";
+import {IDotnsPopGovernance} from "./IDotnsPopGovernance.sol";
+import {IDotnsRegistrar} from "./IDotnsRegistrar.sol";
+import {IDotnsProtocolRegistry} from "../registry/IDotnsProtocolRegistry.sol";
+import {IDotnsPopResolver} from "../resolvers/IDotnsPopResolver.sol";
+import {IDotnsPopResolverClearing} from "../resolvers/IDotnsPopResolverClearing.sol";
+import {IPopRules} from "../pop/IPopRules.sol";
+import {PopClassification} from "../pop/PopClassification.sol";
+import {IStoreFactory} from "../store/IStoreFactory.sol";
+import {ILabelStore} from "../store/ILabelStore.sol";
 import {LabelUtils} from "../utils/LabelUtils.sol";
-import {SubnodeUtilsOld} from "../utils/SubnodeUtilsOld.sol";
-import {RegistrationUtilsOld} from "../utils/RegistrationUtilsOld.sol";
-import {IDotnsRegistryOld} from "../registry/IDotnsRegistryOld.sol";
+import {SubnodeUtils} from "../utils/SubnodeUtils.sol";
+import {RegistrationUtils} from "../utils/RegistrationUtils.sol";
+import {WhitelistUtils} from "../utils/WhitelistUtils.sol";
+import {IDotnsRegistry} from "../registry/IDotnsRegistry.sol";
 import {StringUtils} from "../utils/StringUtils.sol";
-import {DotnsConstantsOld} from "../utils/DotnsConstantsOld.sol";
-import {SystemUtilsOld} from "../utils/SystemUtilsOld.sol";
+import {DotnsConstants} from "../utils/DotnsConstants.sol";
+import {SystemUtils} from "../utils/SystemUtils.sol";
 
 /// @title DotnsPopController
 /// @notice Dedicated PoP controller that issues device names and personhood names on behalf of
@@ -76,10 +76,10 @@ import {SystemUtilsOld} from "../utils/SystemUtilsOld.sol";
 contract DotnsPopControllerOld is
     Initializable,
     UUPSUpgradeable,
-    OwnableUpgradeable,
+    ProtocolOwnedUpgradeable,
     ERC165Upgradeable,
-    IDotnsPopControllerOld,
-    IDotnsPopControllerLegacyOld
+    IDotnsPopController,
+    IDotnsPopGovernance
 {
     using StringUtils for *;
     using EnumerableSet for EnumerableSet.AddressSet;
@@ -89,8 +89,8 @@ contract DotnsPopControllerOld is
     uint16 public constant MAX_RESERVATION_QUEUE = 64;
 
     /// @notice Minimum value accepted by @custom:function setReservationDuration.
-    /// @dev Prevents owner misconfiguration from instantly expiring every live queue and
-    /// pending-claim entry. The actual production duration is governance-tuned higher.
+    /// @dev Keeps any setting Root chooses from instantly expiring every live queue entry; the
+    /// maintainer account can only raise the duration. The production duration is set higher.
     uint64 public constant MIN_RESERVATION_DURATION = 1 hours;
 
     /// @notice Maximum value accepted by @custom:function setReservationDuration.
@@ -112,12 +112,14 @@ contract DotnsPopControllerOld is
     /// @notice Most expired or emptied entries one gateway call clears from the front of a
     /// reservation queue.
     /// @dev A gateway call runs under a fixed weight limit, and each entry visited costs a
-    /// storage read. A longer run is cleared over several calls, each keeping its progress, or at
-    /// once by @custom:function expireReservation.
+    /// storage read. A longer run is cleared over several reservation calls, each keeping its
+    /// progress, or at once by @custom:function expireReservation. A personhood claim keeps none:
+    /// one that still finds another entry at the front reverts @custom:reverts NotHolder, which
+    /// undoes its clearing, so a claimant behind a longer run clears it first.
     uint256 public constant MAX_QUEUE_STEPS_PER_CALL = 4;
 
     /// @notice Protocol-level address registry for all dotNS contracts.
-    IDotnsProtocolRegistryOld public protocolRegistry;
+    IDotnsProtocolRegistry public protocolRegistry;
 
     /// @notice Per-label queue metadata (head/tail pointers).
     mapping(bytes32 labelhash => ReservationQueueMeta meta) internal _reservationMeta;
@@ -156,10 +158,11 @@ contract DotnsPopControllerOld is
     mapping(address user => PendingClaim[] queue) internal _pendingClaimQueue;
 
     /// @notice Labels this controller minted, keyed by the bare label without the TLD.
-    /// @dev Provenance, not a transfer rule: written once at mint and never cleared, so it
-    ///      stays true if a name later becomes transferable. Keyed by the label text rather
-    ///      than the node because a reader holding only `joseph.42` cannot derive the node
-    ///      without first deciding whether the separator is part of the label or a subname
+    /// @dev Provenance, not a transfer rule: written at mint and cleared only when the name is
+    ///      revoked (@custom:function revokeName), so it stays true if a name later becomes
+    ///      transferable and turns false once governance takes the name back. Keyed by the label
+    ///      text rather than the node because a reader holding only `joseph.42` cannot derive the
+    ///      node without first deciding whether the separator is part of the label or a subname
     ///      boundary, which is the question it is asking.
     mapping(string label => bool issued) internal _popIssued;
 
@@ -168,7 +171,9 @@ contract DotnsPopControllerOld is
     /// issuance in the same container. See @custom:function _registerDeviceSubname. An entry is
     /// never cleared, because a recorded container cannot change hands: the registrar marks a
     /// name minted by this contract soulbound and rejects every transfer of it, release to the
-    /// escrow included, and it has no burn. If a container ever did change hands, the registry's
+    /// escrow included. Nor can it be revoked: the registrar's Root revocation refuses a soulbound
+    /// name, and @custom:function revokeName takes only labels this contract issued, which a
+    /// container is not. If a container ever did change hands, the registry's
     /// own parent check in @custom:function IDotnsRegistry.setSubnodeOwner would still reject
     /// issuance under it.
     mapping(bytes32 parentNode => bool ready) internal _deviceContainers;
@@ -183,11 +188,11 @@ contract DotnsPopControllerOld is
     /// A gateway call runs under a fixed weight limit and every registry lookup is a proxied
     /// external call, so each address is read once per call and reused.
     struct Deps {
-        IPopRulesOld rules;
-        IDotnsRegistrarOld registrar;
-        IDotnsRegistryOld registry;
-        IDotnsPopResolverOld popResolver;
-        IStoreFactoryOld storeFactory;
+        IPopRules rules;
+        IDotnsRegistrar registrar;
+        IDotnsRegistry registry;
+        IDotnsPopResolver popResolver;
+        IStoreFactory storeFactory;
         bytes32 tldNode;
     }
 
@@ -208,10 +213,8 @@ contract DotnsPopControllerOld is
     /// call outside an active initialiser scope reverts with @custom:reverts NotInitializing.
     /// Emits @custom:emits ReservationDurationSet so indexers observe the initial value
     /// through the same event the setter uses later.
-    /// @param initialOwner Address that owns the contract once initialised.
     function initialize(
-        address initialOwner,
-        IDotnsProtocolRegistryOld registry,
+        IDotnsProtocolRegistry registry,
         uint64 reservationDuration_
     )
         external
@@ -225,94 +228,70 @@ contract DotnsPopControllerOld is
             reservationDuration_ <= MAX_RESERVATION_DURATION,
             ReservationDurationTooHigh(reservationDuration_)
         );
-        __Ownable_init(initialOwner);
         __ERC165_init();
+        _requireProtocolRegistry(address(registry));
         protocolRegistry = registry;
         reservationDuration = reservationDuration_;
         emit ReservationDurationSet(reservationDuration_);
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function isPopIssued(string calldata label) external view override returns (bool issued) {
         return _popIssued[label];
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function issueDeviceName(DeviceNameIssuance calldata params) external override onlyRoot {
         Deps memory deps;
-        _issueDeviceName(deps, params, false);
+        _issueDeviceName(deps, params);
     }
 
-    /// @inheritdoc IDotnsPopControllerLegacyOld
-    function reserveLiteName(DeviceNameIssuance calldata params) external override onlyRoot {
-        Deps memory deps;
-        _issueDeviceName(deps, params, true);
-    }
-
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function issueDeviceNameWithReservation(DeviceNameIssuanceWithReservation calldata params)
         external
         override
         onlyRoot
     {
-        _issueDeviceNameWithReservation(params, false);
+        _issueDeviceNameWithReservation(params);
     }
 
-    /// @inheritdoc IDotnsPopControllerLegacyOld
-    function reserveBaseName(DeviceNameIssuanceWithReservation calldata params)
-        external
-        override
-        onlyRoot
-    {
-        _issueDeviceNameWithReservation(params, true);
-    }
-
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function reservePersonhoodName(PersonhoodNameReservation calldata params)
         external
         override
         onlyRoot
     {
         Deps memory deps;
-        (bytes32 reservedHash,) = _validateReservablePersonhoodLabel(deps, params.label, false);
+        (bytes32 reservedHash,) = _validateReservablePersonhoodLabel(deps, params.label);
         bool slotKept =
             _advanceExpiredHead(deps, reservedHash, MAX_QUEUE_STEPS_PER_CALL, true, address(0));
         if (_keepOrDropReservation(deps, reservedHash, params.user)) return;
         _enqueueReservation(deps, reservedHash, params.label, params.user, slotKept);
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function issuePersonhoodName(PersonhoodNameIssuance calldata params)
         external
         override
         onlyRoot
     {
-        _issuePersonhoodName(params, false);
+        _issuePersonhoodName(params);
     }
 
-    /// @inheritdoc IDotnsPopControllerLegacyOld
-    function registerBaseName(PersonhoodNameIssuance calldata params) external override onlyRoot {
-        _issuePersonhoodName(params, true);
-    }
-
-    /// @notice Body shared by @custom:function issueDeviceNameWithReservation and its legacy
-    /// entrypoint.
+    /// @notice Body of @custom:function issueDeviceNameWithReservation.
     /// @dev The reservation is validated before the issuance so an unreservable label aborts the
-    /// whole call. `legacy` selects the label errors, as in @custom:function _issueDeviceName.
-    function _issueDeviceNameWithReservation(
-        DeviceNameIssuanceWithReservation calldata params,
-        bool legacy
-    )
+    /// whole call.
+    function _issueDeviceNameWithReservation(DeviceNameIssuanceWithReservation calldata params)
         internal
     {
         Deps memory deps;
         bytes32 reservedHash;
         bool hasReservation = bytes(params.reservedLabel).length != 0;
         if (hasReservation) {
-            (reservedHash,) = _validateReservablePersonhoodLabel(deps, params.reservedLabel, legacy);
+            (reservedHash,) = _validateReservablePersonhoodLabel(deps, params.reservedLabel);
         }
 
-        _issueDeviceName(deps, params.issuance, legacy);
+        _issueDeviceName(deps, params.issuance);
 
         if (hasReservation) {
             bool slotKept =
@@ -325,30 +304,23 @@ contract DotnsPopControllerOld is
     }
 
     /// @notice Device-name issuance shared by @custom:function issueDeviceName, the issuance of
-    /// @custom:function issueDeviceNameWithReservation, and their legacy entrypoints.
+    /// @custom:function issueDeviceNameWithReservation.
     /// @dev Gateway attestation is the authority for devicehood on this path; the on-chain
     /// precompile is not consulted. The label is stored in the `stem.NN` form the gateway sends,
     /// which is the canonical form of the name, so no normalisation happens here. The shape check
     /// runs before classification so a malformed label reverts with a controller error, which the
     /// gateway decodes by selector; letting `classifyName` catch it instead would surface an
-    /// undecodable PopRules string. `legacy` selects @custom:reverts InvalidLiteLabel over
-    /// @custom:reverts InvalidDeviceLabel for the callers that decode the legacy error.
-    function _issueDeviceName(
-        Deps memory deps,
-        DeviceNameIssuance calldata params,
-        bool legacy
-    )
-        internal
-    {
-        _requireDeviceLabel(params.label.isDeviceLabel(), legacy);
+    /// undecodable PopRules string.
+    function _issueDeviceName(Deps memory deps, DeviceNameIssuance calldata params) internal {
+        require(params.label.isDeviceLabel(), InvalidDeviceLabel());
         _requireValidChatKey(params.chatKey);
 
-        (IPopRulesOld.PopStatus required,,) = PopClassificationOld.classify(params.label);
+        (IPopRules.PopStatus required,,) = PopClassification.classify(params.label);
         // The shape check fixes the suffix, so classification lands on Devicehood (stem 6-8),
         // NoStatus (stem 9 or more), or Reserved (stem 5 or fewer). Accept the first two; a
         // stem short enough to be governance-reserved is not issued from this path.
-        _requireDeviceLabel(required != IPopRulesOld.PopStatus.Reserved, legacy);
-        (bytes32 labelhash, bytes32 node) = _validateDeviceLabel(deps, params.label, legacy);
+        require(required != IPopRules.PopStatus.Reserved, InvalidDeviceLabel());
+        (bytes32 labelhash, bytes32 node) = _validateDeviceLabel(deps, params.label);
 
         _completeGatewayRegistration(
             deps, params.user, params.label, labelhash, node, params.chatKey, bytes32(0)
@@ -357,24 +329,21 @@ contract DotnsPopControllerOld is
         emit DeviceNameIssued(labelhash, params.user, params.label);
     }
 
-    /// @notice Personhood-name issuance shared by @custom:function issuePersonhoodName and its
-    /// legacy entrypoint.
-    /// @dev `legacy` selects @custom:reverts InvalidLiteLabel / @custom:reverts InvalidBaseLabel
-    /// over the new label errors for the callers that decode the legacy ones.
-    function _issuePersonhoodName(PersonhoodNameIssuance calldata params, bool legacy) internal {
+    /// @notice Body of @custom:function issuePersonhoodName.
+    function _issuePersonhoodName(PersonhoodNameIssuance calldata params) internal {
         Link calldata link = params.link;
         address user = params.user;
         string calldata label = params.label;
 
         Deps memory deps;
-        (bytes32 labelhash, bytes32 node) = _validatePersonhoodLabel(deps, label, legacy);
+        (bytes32 labelhash, bytes32 node) = _validatePersonhoodLabel(deps, label);
 
-        (IPopRulesOld.PopStatus required,,) = PopClassificationOld.classify(label);
-        _requirePersonhoodLabel(
-            required != IPopRulesOld.PopStatus.Reserved
-                && required != IPopRulesOld.PopStatus.Devicehood,
-            legacy
+        (IPopRules.PopStatus required,,) = PopClassification.classify(label);
+        require(
+            required != IPopRules.PopStatus.Reserved && required != IPopRules.PopStatus.Devicehood,
+            InvalidPersonhoodLabel()
         );
+        _requireNotGranted(node);
 
         _advanceExpiredHead(deps, labelhash, MAX_QUEUE_STEPS_PER_CALL, false, user);
 
@@ -408,8 +377,8 @@ contract DotnsPopControllerOld is
         bytes32 deviceNode;
         bytes memory chatKeyToPersist;
         if (link.kind == LinkKind.DeviceName) {
-            _requireDeviceLabel(link.deviceLabel.isDeviceLabel(), legacy);
-            (deviceLabelhash, deviceNode) = _validateDeviceLabel(deps, link.deviceLabel, legacy);
+            require(link.deviceLabel.isDeviceLabel(), InvalidDeviceLabel());
+            (deviceLabelhash, deviceNode) = _validateDeviceLabel(deps, link.deviceLabel);
             // A device name is a subnode, so its owner lives in the registry record rather than
             // the registrar's ERC-721 ledger.
             require(
@@ -435,15 +404,69 @@ contract DotnsPopControllerOld is
         }
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopGovernance
+    function revokeName(string calldata label) external override onlyRoot {
+        bytes32 labelhash = LabelUtils.labelhash(label);
+        require(_popIssued[label], NotPopIssued(labelhash));
+        delete _popIssued[label];
+
+        Deps memory deps;
+        // A device name is the subname `stem` of the container `suffix`; a personhood name is a
+        // second-level name under the TLD.
+        bool isDevice = label.isDeviceLabel();
+        bytes32 parentNode = _tldNodeOf(deps);
+        bytes32 childhash = labelhash;
+        if (isDevice) {
+            (string memory stem, string memory suffix) = StringUtils.splitDeviceLabel(label);
+            parentNode = LabelUtils.namehashUnder(parentNode, LabelUtils.labelhashMemory(suffix));
+            childhash = LabelUtils.labelhashMemory(stem);
+        }
+        bytes32 node = LabelUtils.namehashUnder(parentNode, childhash);
+        address holder = _registryOf(deps).owner(node);
+
+        IDotnsPopResolverClearing(address(_popResolverOf(deps)))
+            .clearRecords(node, isDevice ? labelhash : bytes32(0));
+        if (isDevice) {
+            // This contract holds the container, so it deletes the subname as the parent's owner.
+            _registryOf(deps).deleteSubname(parentNode, childhash);
+        } else {
+            _registrarOf(deps).revokeIssued(uint256(node));
+        }
+
+        emit IssuedNameRevoked(labelhash, holder, label);
+    }
+
+    /// @inheritdoc IDotnsPopGovernance
+    function evictReservations(string calldata label) external override onlyRoot {
+        Deps memory deps;
+        (bytes32 labelhash,) = _validatePersonhoodLabel(deps, label);
+
+        ReservationQueueMeta memory meta = _reservationMeta[labelhash];
+        if (meta.head == meta.tail) return;
+
+        _clearQueue(deps, labelhash);
+        emit ReservationsEvicted(labelhash);
+    }
+
+    /// @inheritdoc IDotnsPopGovernance
+    function evictReservation(address user) external override onlyRoot {
+        UserReservation memory reservation = _userReservations[user];
+        if (reservation.labelhash == bytes32(0) || _isEvicted(reservation)) return;
+
+        Deps memory deps;
+        // Governance runs outside the gateway's weight limit, so it can clear the whole queue.
+        _dropReservation(deps, user, reservation, MAX_RESERVATION_QUEUE);
+    }
+
+    /// @inheritdoc IDotnsPopController
     function expireReservation(string calldata label) external override {
         Deps memory deps;
-        (bytes32 labelhash,) = _validatePersonhoodLabel(deps, label, false);
+        (bytes32 labelhash,) = _validatePersonhoodLabel(deps, label);
         // A signed call outside the gateway's limit: it always has room to clear the whole queue.
         _advanceExpiredHead(deps, labelhash, MAX_RESERVATION_QUEUE, false, address(0));
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function prepareDeviceContainer(string calldata suffix) external override {
         bytes memory raw = bytes(suffix);
         require(raw.length == StringUtils.DEVICE_SUFFIX_DIGITS, InvalidDeviceLabel());
@@ -456,7 +479,7 @@ contract DotnsPopControllerOld is
         if (!_deviceContainers[parentNode]) _ensureDeviceContainer(deps, parentNode);
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function relinquishReservation() external override {
         UserReservation memory reservation = _userReservations[msg.sender];
         require(
@@ -468,12 +491,12 @@ contract DotnsPopControllerOld is
         _dropUserReservation(deps, msg.sender, MAX_RESERVATION_QUEUE);
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function claimLabelStore() external override returns (bool moreRemaining) {
-        (, moreRemaining) = _settlePending(msg.sender, DotnsConstantsOld.MAX_PAGE_SIZE);
+        (, moreRemaining) = _settlePending(msg.sender, DotnsConstants.MAX_PAGE_SIZE);
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function settlePendingClaims(
         address user,
         uint256 limit
@@ -497,7 +520,7 @@ contract DotnsPopControllerOld is
         returns (uint256 settledCount, bool moreRemaining)
     {
         Deps memory deps;
-        IStoreFactoryOld factory = _storeFactoryOf(deps);
+        IStoreFactory factory = _storeFactoryOf(deps);
         address store = factory.getLabelStore(user);
 
         PendingClaim[] storage queue = _pendingClaimQueue[user];
@@ -527,7 +550,7 @@ contract DotnsPopControllerOld is
     /// newly deployed) store so the caller threads it through the remaining entries.
     function _settlePendingLabel(
         Deps memory deps,
-        IStoreFactoryOld factory,
+        IStoreFactory factory,
         address store,
         address user,
         string memory label
@@ -541,16 +564,21 @@ contract DotnsPopControllerOld is
         bytes32 node = label.isDeviceLabelMemory()
             ? _deviceSubnode(deps, label)
             : LabelUtils.namehashUnder(_tldNodeOf(deps), labelhash);
+        // A name revoked since the claim was stashed may already belong to someone else, and a
+        // name revoked and issued to the same user again leaves two entries for one row. Either
+        // entry is dropped without a write or an event, so the log never reports a registration
+        // that did not happen.
+        if (_registryOf(deps).owner(node) != user) return store;
         if (store == address(0)) {
             store = factory.deployLabelStoreFor(user);
         }
-        _writeRecord(store, node, label);
+        if (!_writeRecord(store, node, label)) return store;
         emit PendingClaimSettled(user, labelhash, store, msg.sender);
         emit NameRegistered(label, labelhash, user, store);
         return store;
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function isReservedForClaim(string calldata label)
         external
         view
@@ -558,7 +586,7 @@ contract DotnsPopControllerOld is
         returns (bool reserved, address holder)
     {
         Deps memory deps;
-        (bytes32 labelhash,) = _validatePersonhoodLabel(deps, label, false);
+        (bytes32 labelhash,) = _validatePersonhoodLabel(deps, label);
         ReservationQueueMeta memory meta = _reservationMeta[labelhash];
         if (meta.head >= meta.tail) return (false, address(0));
 
@@ -569,15 +597,18 @@ contract DotnsPopControllerOld is
         return (true, head.owner);
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
-    function setReservationDuration(uint64 duration) external override onlyOwner {
+    /// @inheritdoc IDotnsPopController
+    function setReservationDuration(uint64 duration) external override {
+        // Every queue entry expires against the current duration, so lowering it expires entries
+        // early: the maintainer can only raise it.
+        require(_checkRootOrMaintainer() || duration >= reservationDuration, MaintainerNotAllowed());
         require(duration >= MIN_RESERVATION_DURATION, ReservationDurationTooLow(duration));
         require(duration <= MAX_RESERVATION_DURATION, ReservationDurationTooHigh(duration));
         reservationDuration = duration;
         emit ReservationDurationSet(duration);
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function reservationMeta(bytes32 labelhash)
         external
         view
@@ -588,7 +619,7 @@ contract DotnsPopControllerOld is
         return (meta.head, meta.tail);
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function reservationEntry(
         bytes32 labelhash,
         uint64 index
@@ -604,7 +635,7 @@ contract DotnsPopControllerOld is
         return (entry.owner, entry.joinedAt);
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function userReservation(address user)
         external
         view
@@ -615,7 +646,7 @@ contract DotnsPopControllerOld is
         if (_isEvicted(reservation)) delete reservation;
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function pendingClaims(
         address user,
         uint256 offset,
@@ -627,12 +658,7 @@ contract DotnsPopControllerOld is
         returns (PendingClaim[] memory claims)
     {
         PendingClaim[] storage queue = _pendingClaimQueue[user];
-        uint256 total = queue.length;
-        if (offset >= total) return new PendingClaim[](0);
-
-        uint256 available = total - offset;
-        uint256 count = limit < available ? limit : available;
-        if (count > DotnsConstantsOld.MAX_PAGE_SIZE) count = DotnsConstantsOld.MAX_PAGE_SIZE;
+        uint256 count = _pageSize(queue.length, offset, limit);
 
         claims = new PendingClaim[](count);
         for (uint256 i; i < count; ++i) {
@@ -640,17 +666,17 @@ contract DotnsPopControllerOld is
         }
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function pendingClaimCountOf(address user) external view override returns (uint256 count) {
         return _pendingClaimQueue[user].length;
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function pendingClaimUserCount() external view override returns (uint256 count) {
         return _pendingClaimUsers.length();
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function pendingClaimUsers(
         uint256 offset,
         uint256 limit
@@ -660,12 +686,7 @@ contract DotnsPopControllerOld is
         override
         returns (address[] memory users)
     {
-        uint256 total = _pendingClaimUsers.length();
-        if (offset >= total) return new address[](0);
-
-        uint256 available = total - offset;
-        uint256 count = limit < available ? limit : available;
-        if (count > DotnsConstantsOld.MAX_PAGE_SIZE) count = DotnsConstantsOld.MAX_PAGE_SIZE;
+        uint256 count = _pageSize(_pendingClaimUsers.length(), offset, limit);
 
         users = new address[](count);
         for (uint256 i; i < count; ++i) {
@@ -673,7 +694,7 @@ contract DotnsPopControllerOld is
         }
     }
 
-    /// @inheritdoc IDotnsPopControllerOld
+    /// @inheritdoc IDotnsPopController
     function reservedLabelOf(bytes32 labelhash)
         external
         view
@@ -690,8 +711,8 @@ contract DotnsPopControllerOld is
         override(ERC165Upgradeable, IERC165)
         returns (bool)
     {
-        return interfaceId == type(IDotnsPopControllerOld).interfaceId
-            || interfaceId == type(IDotnsPopControllerLegacyOld).interfaceId
+        return interfaceId == type(IDotnsPopController).interfaceId
+            || interfaceId == type(IDotnsPopGovernance).interfaceId
             || super.supportsInterface(interfaceId);
     }
 
@@ -750,11 +771,11 @@ contract DotnsPopControllerOld is
         } else {
             // The empty label keeps the registrar from writing a `LabelStore`; the store write
             // happens below, or is deferred to the pending-claim queue.
-            RegistrationUtilsOld.registerName(_registrarOf(deps), _registryOf(deps), node, user, "");
+            RegistrationUtils.registerName(_registrarOf(deps), _registryOf(deps), node, user, "");
         }
 
         if (chatKeyBytes.length != 0 || deviceLabelhash != bytes32(0)) {
-            IDotnsPopResolverOld resolver = _popResolverOf(deps);
+            IDotnsPopResolver resolver = _popResolverOf(deps);
             if (chatKeyBytes.length != 0) {
                 resolver.setChatKey(node, chatKeyBytes);
             }
@@ -783,9 +804,18 @@ contract DotnsPopControllerOld is
     /// container, so this is not always `namehash(tldNode, keccak(label))` for the whole label.
     /// @param label Bare label without the TLD, which is appended on write. A device name
     /// carries its separator, so this is not always a single DNS label.
-    function _writeRecord(address store, bytes32 node, string memory label) internal {
-        if (ILabelStoreOld(store).isLocked(node)) return;
-        ILabelStoreOld(store).storeLabel(node, string.concat(label, protocolRegistry.tld()));
+    /// @return written False when the slot was already locked and nothing was written.
+    function _writeRecord(
+        address store,
+        bytes32 node,
+        string memory label
+    )
+        internal
+        returns (bool written)
+    {
+        if (ILabelStore(store).isLocked(node)) return false;
+        ILabelStore(store).storeLabel(node, string.concat(label, protocolRegistry.tld()));
+        return true;
     }
 
     /// @notice Appends a deferred binding for `user` and adds them to the enumeration set.
@@ -850,15 +880,17 @@ contract DotnsPopControllerOld is
         emit ReservationQueued(labelhash, user, index - meta.head);
     }
 
-    /// @notice Ends the reservation queue for `labelhash` when its head claims the name, and
-    /// releases the corresponding PopRules reservation.
-    /// @dev The claim mints the name, so nothing is left to reserve and PopRules is told the slot
-    /// is free. Every entry, the claimant's and each waiter's, is evicted lazily, so the claim
-    /// costs the same whatever the queue holds: the head moves to the tail, which ends the queue,
-    /// and entries and pointers stay where they are, below the new head.
+    /// @notice Ends the reservation queue for `labelhash` when its head claims the name or
+    /// governance evicts the queue, and releases the corresponding PopRules reservation.
+    /// @dev After a claim the name is minted, and after an eviction nobody is waiting for it, so
+    /// either way nothing is left to reserve and PopRules is told the slot is free. Every entry,
+    /// the claimant's and each waiter's, is evicted lazily, so the call costs the same whatever
+    /// the queue holds: the head moves to the tail, which ends the queue, and entries and pointers
+    /// stay where they are, below the new head.
     /// @custom:function _isEvicted reads such a pointer as no reservation, and the user's next
-    /// reservation clears it. @custom:emits ReservationClaimed, emitted by the caller, therefore
-    /// ends the reservation of every waiter in the queue.
+    /// reservation clears it. The event the caller emits, @custom:emits ReservationClaimed or
+    /// @custom:emits ReservationsEvicted, therefore ends the reservation of every waiter in the
+    /// queue.
     function _clearQueue(Deps memory deps, bytes32 labelhash) internal {
         uint64 tail = _reservationMeta[labelhash].tail;
         _reservationMeta[labelhash] = ReservationQueueMeta({head: tail, tail: tail});
@@ -906,10 +938,11 @@ contract DotnsPopControllerOld is
 
     /// @notice Clears up to `maxSteps` expired or emptied entries from the front of the queue.
     /// @dev Every entry visited costs a storage read, and a gateway call runs under a fixed weight
-    /// limit, so a call clears at most `maxSteps` entries and keeps that progress; a later call
-    /// carries on. Clearing writes nothing per entry: entries and pointers stay below the new
-    /// front, where they read as gone (@custom:function _isEvicted), and queue indices only ever
-    /// grow.
+    /// limit, so a call clears at most `maxSteps` entries and keeps that progress unless it
+    /// reverts afterwards, as a personhood claim that still finds another entry at the front
+    /// does; a later call carries on. Clearing writes nothing per entry: entries and pointers stay
+    /// below the new front, where they read as gone (@custom:function _isEvicted), and queue
+    /// indices only ever grow.
     /// When clearing reaches an active reservation, PopRules moves to that user, unless it is
     /// `claimant`, whose claim in the same call releases the slot. When it empties the queue, the
     /// PopRules slot is released, unless the caller is `refilling` it in the same call: then the
@@ -956,7 +989,15 @@ contract DotnsPopControllerOld is
             if (refilling) return true;
             _releasePopRulesSlot(deps, labelhash);
         } else if (activeHead != address(0) && activeHead != claimant) {
-            _syncPopRulesToHead(deps, labelhash, activeHead);
+            // A name registered while it had a queue, through a grant or after the PopRules slot
+            // lapsed, can no longer be claimed, so the queue ends instead of passing it on.
+            bytes32 node = LabelUtils.namehashUnder(_tldNodeOf(deps), labelhash);
+            if (_registrarOf(deps).exists(uint256(node))) {
+                _clearQueue(deps, labelhash);
+                emit ReservationsEvicted(labelhash);
+            } else {
+                _syncPopRulesToHead(deps, labelhash, activeHead);
+            }
         }
     }
 
@@ -998,8 +1039,13 @@ contract DotnsPopControllerOld is
     /// `maxSteps` is not zero, @custom:function _advanceExpiredHead clears up to `maxSteps`
     /// entries from there, the emptied entry among them, and moves PopRules to the next user with
     /// an active reservation or releases it when none is left. Otherwise the front and PopRules
-    /// stay unchanged. Emits nothing itself; callers go through
-    /// @custom:function _dropUserReservation. `reservation` is the user's live reservation,
+    /// stay unchanged. When it was the back of the queue behind the front, the back moves down past
+    /// it and past up to `MAX_QUEUE_STEPS_PER_CALL` empty slots below it, stopping above the
+    /// front, so leaving from the back frees its place: an account alone at the back cannot fill a
+    /// queue by joining and leaving it. An empty slot below an occupied one counts toward capacity
+    /// until the back or the front passes it. Emits nothing
+    /// itself; callers go through @custom:function _dropUserReservation. `reservation` is the
+    /// user's live reservation,
     /// already read by the caller.
     function _removeUserFromQueue(
         Deps memory deps,
@@ -1015,8 +1061,24 @@ contract DotnsPopControllerOld is
         delete _userReservations[user];
         delete _reservationEntries[labelhash][entryIndex];
 
-        if (maxSteps != 0 && entryIndex == _reservationMeta[labelhash].head) {
-            _advanceExpiredHead(deps, labelhash, maxSteps, false, address(0));
+        ReservationQueueMeta memory meta = _reservationMeta[labelhash];
+        if (entryIndex == meta.head) {
+            if (maxSteps != 0) _advanceExpiredHead(deps, labelhash, maxSteps, false, address(0));
+        } else if (entryIndex + 1 == meta.tail) {
+            // Move the back down past empty slots, at most MAX_QUEUE_STEPS_PER_CALL of them. The
+            // front slot stays: @custom:function _advanceExpiredHead clears it.
+            uint64 tail = entryIndex;
+            unchecked {
+                for (
+                    uint256 steps;
+                    steps < MAX_QUEUE_STEPS_PER_CALL && tail > meta.head + 1;
+                    ++steps
+                ) {
+                    if (_reservationEntries[labelhash][tail - 1].owner != address(0)) break;
+                    --tail;
+                }
+            }
+            _reservationMeta[labelhash].tail = tail;
         }
     }
 
@@ -1025,18 +1087,16 @@ contract DotnsPopControllerOld is
     /// hyphen before any node is derived. `node` is the hierarchical subnode `stem` under the
     /// numeric container `NN`, the node a resolver reaches by walking the dotted name, and
     /// `labelhash` stays the keccak of the whole label so it is a stable text identifier for events
-    /// and the reservation queue. `legacy` selects the label error, as in
-    /// @custom:function _requireDeviceLabel.
+    /// and the reservation queue.
     function _validateDeviceLabel(
         Deps memory deps,
-        string memory deviceLabel,
-        bool legacy
+        string memory deviceLabel
     )
         internal
         view
         returns (bytes32 labelhash, bytes32 node)
     {
-        _requireDeviceLabel(deviceLabel.isDeviceLabelMemory(), legacy);
+        require(deviceLabel.isDeviceLabelMemory(), InvalidDeviceLabel());
         labelhash = LabelUtils.labelhashMemory(deviceLabel);
         node = _deviceSubnode(deps, deviceLabel);
     }
@@ -1056,17 +1116,15 @@ contract DotnsPopControllerOld is
         view
         returns (bytes32 subnode)
     {
-        subnode = SubnodeUtilsOld.deviceSubnodeOf(_tldNodeOf(deps), deviceLabel);
+        subnode = SubnodeUtils.deviceSubnodeOf(_tldNodeOf(deps), deviceLabel);
     }
 
     /// @notice Validates a personhood name and derives `(labelhash, node)`.
     /// @dev Letters only, so this is stricter than a DNS label: a hyphen or an interior digit
     /// is rejected here even though @custom:function StringUtils.isSingleLabel would admit it.
-    /// `legacy` selects the label error, as in @custom:function _requirePersonhoodLabel.
     function _validatePersonhoodLabel(
         Deps memory deps,
-        string calldata label,
-        bool legacy
+        string calldata label
     )
         internal
         view
@@ -1076,15 +1134,16 @@ contract DotnsPopControllerOld is
         // a person chose, so it admits no digits and no hyphens. Classification does not cover
         // this on its own: a label carrying a digit or a hyphen is measured as written, so one of
         // six or more characters classifies as Personhood or NoStatus and would otherwise pass.
-        _requirePersonhoodLabel(label.isPersonhoodLabel(), legacy);
+        require(label.isPersonhoodLabel(), InvalidPersonhoodLabel());
         (labelhash, node) = LabelUtils.deriveNode(_tldNodeOf(deps), label);
     }
 
     /// @notice Validates a personhood name as reservable and returns its hashes.
-    /// @dev Shared by both reservation paths so the guard cannot drift between them. Runs three
+    /// @dev Shared by both reservation paths so the guard cannot drift between them. Runs four
     /// checks and reverts on the first failure, before any reservation state is mutated: the label
     /// must be a letters-only personhood label, which makes it its own base name, classify outside
-    /// the governance-reserved tier, and have no owner on the registrar. The last check is the fix
+    /// the governance-reserved tier, have no owner on the registrar, and hold no live grant on the
+    /// name whitelist, which only its grantee may register. The owner check is the fix
     /// for a reservation queued over an already-registered name: the queue keys by base name, so
     /// such a reservation could never be redeemed yet would hold the base name, and so every device
     /// name with that stem, for the full reservation window. `exists` (owner set) mirrors exactly
@@ -1092,38 +1151,32 @@ contract DotnsPopControllerOld is
     /// still register.
     function _validateReservablePersonhoodLabel(
         Deps memory deps,
-        string calldata label,
-        bool legacy
+        string calldata label
     )
         internal
         view
         returns (bytes32 labelhash, bytes32 node)
     {
-        (labelhash, node) = _validatePersonhoodLabel(deps, label, legacy);
+        (labelhash, node) = _validatePersonhoodLabel(deps, label);
 
-        (IPopRulesOld.PopStatus required,,) = PopClassificationOld.classify(label);
-        _requirePersonhoodLabel(required != IPopRulesOld.PopStatus.Reserved, legacy);
+        (IPopRules.PopStatus required,,) = PopClassification.classify(label);
+        require(required != IPopRules.PopStatus.Reserved, InvalidPersonhoodLabel());
         require(!_registrarOf(deps).exists(uint256(node)), PersonhoodNameUnavailable());
+        _requireNotGranted(node);
     }
 
-    /// @notice Reverts with the device-label error the caller decodes when `ok` is false.
-    /// @dev `legacy` is set only on the @custom:contract IDotnsPopControllerLegacy entrypoints,
-    /// whose callers decode @custom:reverts InvalidLiteLabel; every other path reverts
-    /// @custom:reverts InvalidDeviceLabel.
-    function _requireDeviceLabel(bool ok, bool legacy) internal pure {
-        if (ok) return;
-        if (legacy) revert InvalidLiteLabel();
-        revert InvalidDeviceLabel();
-    }
-
-    /// @notice Reverts with the personhood-label error the caller decodes when `ok` is false.
-    /// @dev `legacy` is set only on the @custom:contract IDotnsPopControllerLegacy entrypoints,
-    /// whose callers decode @custom:reverts InvalidBaseLabel; every other path reverts
-    /// @custom:reverts InvalidPersonhoodLabel.
-    function _requirePersonhoodLabel(bool ok, bool legacy) internal pure {
-        if (ok) return;
-        if (legacy) revert InvalidBaseLabel();
-        revert InvalidPersonhoodLabel();
+    /// @notice Reverts when the name at `node` holds a live grant on the name whitelist.
+    /// @dev A granted name is registered only through the public controller's
+    /// `registerReserved`, which spends the grant, so the gateway neither issues nor reserves it,
+    /// for any user. Reverts @custom:reverts PersonhoodNameUnavailable, the error the controller
+    /// raises for a name it cannot reserve. A network with no whitelist configured has no grants to
+    /// honour. Reads by node, so the whitelist makes no TLD lookup of its own inside the gateway's
+    /// weight limit.
+    function _requireNotGranted(bytes32 node) internal view {
+        require(
+            WhitelistUtils.granteeOf(protocolRegistry, node) == address(0),
+            PersonhoodNameUnavailable()
+        );
     }
 
     /// @notice Reverts when a non-empty chat key is not exactly `CHAT_KEY_LENGTH` bytes.
@@ -1135,65 +1188,78 @@ contract DotnsPopControllerOld is
         );
     }
 
+    /// @notice Returns how many entries a page starting at `offset` holds: at most `limit` and
+    /// `MAX_PAGE_SIZE`, and zero when `offset` is past the end of `total` entries.
+    function _pageSize(
+        uint256 total,
+        uint256 offset,
+        uint256 limit
+    )
+        internal
+        pure
+        returns (uint256 count)
+    {
+        if (offset >= total) return 0;
+        uint256 available = total - offset;
+        count = limit < available ? limit : available;
+        if (count > DotnsConstants.MAX_PAGE_SIZE) count = DotnsConstants.MAX_PAGE_SIZE;
+    }
+
     /// @notice Resolves the PoP resolver via the protocol registry.
-    function _popResolver() internal view returns (IDotnsPopResolverOld) {
-        return IDotnsPopResolverOld(protocolRegistry.get(DotnsConstantsOld.POP_RESOLVER));
+    function _popResolver() internal view returns (IDotnsPopResolver) {
+        return IDotnsPopResolver(protocolRegistry.get(DotnsConstants.POP_RESOLVER));
     }
 
     /// @notice Resolves the PopRules contract via the protocol registry.
-    function _popRules() internal view returns (IPopRulesOld) {
-        return IPopRulesOld(protocolRegistry.get(DotnsConstantsOld.POP_RULES));
+    function _popRules() internal view returns (IPopRules) {
+        return IPopRules(protocolRegistry.get(DotnsConstants.POP_RULES));
     }
 
     /// @notice Resolves the Store factory via the protocol registry.
-    function _storeFactory() internal view returns (IStoreFactoryOld) {
-        return IStoreFactoryOld(protocolRegistry.get(DotnsConstantsOld.STORE_FACTORY));
+    function _storeFactory() internal view returns (IStoreFactory) {
+        return IStoreFactory(protocolRegistry.get(DotnsConstants.STORE_FACTORY));
     }
 
     /// @notice Resolves the registrar via the protocol registry.
-    function _registrar() internal view returns (IDotnsRegistrarOld) {
-        return IDotnsRegistrarOld(protocolRegistry.get(DotnsConstantsOld.REGISTRAR));
+    function _registrar() internal view returns (IDotnsRegistrar) {
+        return IDotnsRegistrar(protocolRegistry.get(DotnsConstants.REGISTRAR));
     }
 
     /// @notice Resolves the registry via the protocol registry.
-    function _registry() internal view returns (IDotnsRegistryOld) {
-        return IDotnsRegistryOld(protocolRegistry.get(DotnsConstantsOld.REGISTRY));
+    function _registry() internal view returns (IDotnsRegistry) {
+        return IDotnsRegistry(protocolRegistry.get(DotnsConstants.REGISTRY));
     }
 
     /// @notice Returns PopRules, reading it from the protocol registry on first use in `deps`.
-    function _rulesOf(Deps memory deps) internal view returns (IPopRulesOld rules) {
+    function _rulesOf(Deps memory deps) internal view returns (IPopRules rules) {
         rules = deps.rules;
         if (address(rules) == address(0)) deps.rules = rules = _popRules();
     }
 
     /// @notice Returns the registrar, reading it from the protocol registry on first use in
     /// `deps`.
-    function _registrarOf(Deps memory deps) internal view returns (IDotnsRegistrarOld registrar) {
+    function _registrarOf(Deps memory deps) internal view returns (IDotnsRegistrar registrar) {
         registrar = deps.registrar;
         if (address(registrar) == address(0)) deps.registrar = registrar = _registrar();
     }
 
     /// @notice Returns the registry, reading it from the protocol registry on first use in
     /// `deps`.
-    function _registryOf(Deps memory deps) internal view returns (IDotnsRegistryOld registry) {
+    function _registryOf(Deps memory deps) internal view returns (IDotnsRegistry registry) {
         registry = deps.registry;
         if (address(registry) == address(0)) deps.registry = registry = _registry();
     }
 
     /// @notice Returns the PoP resolver, reading it from the protocol registry on first use in
     /// `deps`.
-    function _popResolverOf(Deps memory deps)
-        internal
-        view
-        returns (IDotnsPopResolverOld resolver)
-    {
+    function _popResolverOf(Deps memory deps) internal view returns (IDotnsPopResolver resolver) {
         resolver = deps.popResolver;
         if (address(resolver) == address(0)) deps.popResolver = resolver = _popResolver();
     }
 
     /// @notice Returns the store factory, reading it from the protocol registry on first use in
     /// `deps`.
-    function _storeFactoryOf(Deps memory deps) internal view returns (IStoreFactoryOld factory) {
+    function _storeFactoryOf(Deps memory deps) internal view returns (IStoreFactory factory) {
         factory = deps.storeFactory;
         if (address(factory) == address(0)) deps.storeFactory = factory = _storeFactory();
     }
@@ -1227,7 +1293,7 @@ contract DotnsPopControllerOld is
 
         subnode = _registryOf(deps)
             .setSubnodeOwner(
-                IDotnsRegistryOld.SubnodeRecord({
+                IDotnsRegistry.SubnodeRecord({
                 parentNode: parentNode,
                 subLabel: stem,
                 parentLabel: suffix,
@@ -1242,7 +1308,7 @@ contract DotnsPopControllerOld is
     /// @dev Reverts with @custom:reverts IDotnsRegistry.NotAuthorised when someone else holds the
     /// container, so a name registered elsewhere is never used as a device container.
     function _ensureDeviceContainer(Deps memory deps, bytes32 parentNode) internal {
-        SubnodeUtilsOld.ensureParent(_registrarOf(deps), _registryOf(deps), parentNode);
+        SubnodeUtils.ensureParent(_registrarOf(deps), _registryOf(deps), parentNode);
         _deviceContainers[parentNode] = true;
     }
 
@@ -1267,21 +1333,22 @@ contract DotnsPopControllerOld is
     }
 
     /// @notice Internal check enforcing a Root origin.
-    /// @dev Authorises a call when @custom:function SystemUtils.originIsRoot is true, and
+    /// @dev Authorises a call when @custom:function SystemUtils.tryCallerIsRoot is true, and
     ///      reverts with NotRoot otherwise. `msg.sender` is deliberately not consulted: a
     ///      Root origin has no account behind it, so reading `msg.sender` traps. That holds
     ///      for this frame and any delegatecall sharing it; a nested call sees the calling
-    ///      contract as its sender and reads normally.
-    ///
-    ///      The check also holds for the whole Root transaction rather than the entry frame
-    ///      alone, so nothing reachable from an onlyRoot entrypoint may call a
-    ///      user-controlled address: such a callee could re-enter a gated function and still
-    ///      pass. Every call out of this contract goes to a protocol contract resolved
-    ///      through the registry.
+    ///      contract as its sender and reads normally. The check passes only when Root called
+    ///      this controller directly, so a contract reached later in the same Root transaction
+    ///      cannot re-enter a gated function.
     function _onlyRoot() internal view {
-        require(SystemUtilsOld.originIsRoot(), NotRoot());
+        require(SystemUtils.tryCallerIsRoot(), NotRoot());
+    }
+
+    /// @inheritdoc ProtocolOwnedUpgradeable
+    function _protocolRegistryAddress() internal view override returns (address registry) {
+        return address(protocolRegistry);
     }
 
     /// @inheritdoc UUPSUpgradeable
-    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+    function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner {}
 }

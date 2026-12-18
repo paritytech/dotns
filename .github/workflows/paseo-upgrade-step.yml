@@ -1,25 +1,39 @@
 name: Paseo Upgrade Step
 
-# Broadcasts one runbook step against Paseo Asset Hub Next, driven by labels on the review pull
-# request. Adding `run:<Script>` runs that script, once, after a human approves.
+# Runs one step of an upgrade of Paseo Asset Hub Next, driven by labels on the review pull
+# request. Adding a label runs its step, once, after a human approves.
+#
+# The contracts on this network accept Root alone, and Root is a Substrate origin: no key this
+# workflow holds can make a governance call. A step therefore deploys what any account may deploy,
+# writes the calls Root has to make as a plan, and reports the one call to hand to the account
+# that can dispatch as Root. Three kinds of label drive it, where <Step> is a script under
+# scripts/deploy:
+#
+#   run:<Step>          Deploys the step's implementations, writes its plan to
+#                       root-calls/paseo-assethub/<Step>.json, dry-runs the plan as Root against
+#                       the live chain and comments the call for Root.
+#   run:Verify<Step>    Checks, after Root dispatched the call, that the chain holds what the
+#                       committed plan describes.
+#   run:Rollback<Step>  Comments the call that returns every proxy the committed plan upgrades
+#                       to the implementation it ran before.
 #
 # Why labels on a PR, of all things. A dispatchable workflow only registers from the default
-# branch, and nothing that can broadcast with the owner key is going on master. A `pull_request`
-# workflow is taken from the PR itself, so this file lives on `dev/paseo-upgrades` alone and
-# still runs, and the review PR whose base is master becomes the broadcast console. It is
+# branch, and nothing that can broadcast against a live network is going on master. A
+# `pull_request` workflow is taken from the PR itself, so this file lives on `dev/paseo-upgrades`
+# alone and still runs, and the review PR whose base is master becomes the console. It is
 # unconventional and it is the only shape that keeps master clean, keeps the approval gate, and
 # gives one explicit human action per step.
 #
 # The gate is the `testnet-upgrades` environment: every run pauses until a required reviewer
 # approves it, whoever added the label. The label is the request; the approval is the decision.
 # Labels are also how retries work: the job removes its label when it finishes, so re-adding it
-# re-runs the step. Re-running one that already landed is harmless: every step skips what is
-# already on chain.
+# re-runs the step. A step that is run twice uses the implementations its earlier run deployed
+# and writes the same plan.
 #
-# Key handling. Every step signs with `DOTNS_ADMIN_KEY` from the `testnet-upgrades`
-# environment, the owner of every proxy and of the protocol registry. Runner logs on this public
-# repository are world-readable, so nothing here may ever echo key material; the password below
-# only encrypts a keystore that lives for one run.
+# Key handling. A `run:<Step>` label signs its deployments with `DOTNS_ADMIN_KEY` from the
+# `testnet-upgrades` environment. The key pays for deployments and holds no role on the
+# contracts. Runner logs on this public repository are world-readable, so nothing here may ever
+# echo key material; the password below only encrypts a keystore that lives for one run.
 
 on:
   pull_request:
@@ -37,7 +51,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  broadcast:
+  step:
     name: ${{ github.event.label.name }}
     # Same-repo head only. A fork's PR gets no secrets anyway, but the guard makes the intent
     # readable instead of implicit.
@@ -53,38 +67,31 @@ jobs:
           LABEL: ${{ github.event.label.name }}
         run: |
           set -euo pipefail
-          SCRIPT="${LABEL#run:}"
+          NAME="${LABEL#run:}"
+          case "$NAME" in
+            Verify*) MODE="verify"; PLAN="${NAME#Verify}" ;;
+            Rollback*) MODE="rollback"; PLAN="${NAME#Rollback}" ;;
+            *) MODE="plan"; PLAN="$NAME" ;;
+          esac
           # Each step names the contracts it upgrades, whose snapshots are checked against the
-          # chain right before it broadcasts. Steps that upgrade no proxy name none. Each campaign
-          # adds its own steps here, next to its runbook.
-          # A rollback label runs `RollbackProxy` on the proxy it names, and checks no snapshot:
-          # the proxy has moved past its snapshot by then.
-          ROLLBACK_PROXY=""
-          # Set for the step that upgrades DotnsPopController, which needs a gateway pallet that calls
-          # its current entrypoints and dispatches straight to it.
+          # chain right before it deploys. A step that upgrades no proxy names none. Each campaign
+          # adds its own steps here.
+          SUBJECTS=""
+          # Set for a step that upgrades DotnsPopController, which needs a gateway pallet that
+          # calls its current entrypoints and dispatches straight to it.
           CHECK_GATEWAY=""
-          case "$SCRIPT" in
-            UpgradeFollowers)
-              SUBJECTS="DotnsRegistry DotnsResolver DotnsContentResolver DotnsReverseResolver DotnsPopResolver StoreFactory PopRules DotnsNameWhitelist DotnsRegistrar DotnsNameEscrow DotnsRegistrarController DotnsPopController"
-              CHECK_GATEWAY="true"
-              ;;
-            UpgradeStoreBeacons) SUBJECTS="LabelStore UserStore" ;;
-            UpgradeProtocolRegistry) SUBJECTS="DotnsProtocolRegistry" ;;
-            MigrateCostModelRegistry|DeclareRelease|RenounceBootstrapOwner) SUBJECTS="" ;;
-            Rollback*)
-              ROLLBACK_PROXY="${SCRIPT#Rollback}"
-              SCRIPT="RollbackProxy"
-              SUBJECTS=""
-              ;;
+          case "$PLAN" in
+            DeclareRelease) ;;
             *)
-              echo "::error::'$SCRIPT' is not a runbook step; see docs/PASEO-V201-RUNBOOK.md"
+              echo "::error::'$PLAN' is not a step of this branch; see CONTRIBUTING.md"
               exit 1
               ;;
           esac
           {
-            echo "script=$SCRIPT"
+            echo "mode=$MODE"
+            echo "plan=$PLAN"
+            echo "plan_file=root-calls/paseo-assethub/$PLAN.json"
             echo "subjects=$SUBJECTS"
-            echo "rollback_proxy=$ROLLBACK_PROXY"
             echo "check_gateway=$CHECK_GATEWAY"
           } >> "$GITHUB_OUTPUT"
 
@@ -97,17 +104,31 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           submodules: recursive
 
+      # A verification and a rollback read the plan the operator committed after the step ran.
+      - name: Require the committed plan
+        if: steps.step.outputs.mode != 'plan'
+        env:
+          PLAN_FILE: ${{ steps.step.outputs.plan_file }}
+        run: |
+          set -euo pipefail
+          if [ ! -f "$PLAN_FILE" ]; then
+            echo "::error::$PLAN_FILE is not on this branch; commit it from the step's artifact first"
+            exit 1
+          fi
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install
 
       - name: Install Foundry
+        if: steps.step.outputs.mode != 'rollback'
         uses: ./.github/actions/setup-foundry
 
       # The same adapter the deploy pipeline broadcasts through, pointed at the same node. The
       # hosted gateway has only ever been exercised read-only here, and a broadcast is the wrong
       # moment to learn whether it accepts transactions.
       - name: Start the ETH-RPC adapter
+        if: steps.step.outputs.mode != 'rollback'
         run: |
           docker compose up --build -d eth-rpc
           scripts/shell/wait-for-eth-rpc.sh http://127.0.0.1:8545
@@ -116,7 +137,7 @@ jobs:
       # moved past its snapshot by design; the ones this step is about to swap must still match,
       # and a mismatch here means the code changed underneath the campaign.
       - name: Verify snapshots against the deployed bytecode
-        if: steps.step.outputs.subjects != ''
+        if: steps.step.outputs.mode == 'plan' && steps.step.outputs.subjects != ''
         env:
           RPC_URL: http://127.0.0.1:8545
           SNAPSHOT_SUBJECTS: ${{ steps.step.outputs.subjects }}
@@ -124,12 +145,13 @@ jobs:
 
       # Runtime storage, read from a node directly: the adapter serves contract state only.
       - name: Check the gateway pallet is ready for DotnsPopController
-        if: steps.step.outputs.check_gateway == 'true'
+        if: steps.step.outputs.mode == 'plan' && steps.step.outputs.check_gateway == 'true'
         run: scripts/shell/check-gateway.sh
 
-      - name: Broadcast ${{ steps.step.outputs.script }}
+      - name: Deploy and plan ${{ steps.step.outputs.plan }}
+        if: steps.step.outputs.mode == 'plan'
         env:
-          SCRIPT: ${{ steps.step.outputs.script }}
+          SCRIPT: ${{ steps.step.outputs.plan }}
           RPC_URL: http://127.0.0.1:8545
           # `_account.sh` imports this into a run-local keystore when none exists.
           PRIVATE_KEY: ${{ secrets.DOTNS_ADMIN_KEY }}
@@ -137,29 +159,57 @@ jobs:
           # log line should print even throwaway credentials in cleartext.
           ACCOUNT_PASSWORD: testnet-upgrades-run-${{ github.run_id }}
           # Step parameter, configured as an environment variable on `testnet-upgrades`: the
-          # release tag `DeclareRelease` declares and `RenounceBootstrapOwner` requires.
+          # release tag a step declares.
           DOTNS_RELEASE_TAG: ${{ vars.DOTNS_RELEASE_TAG }}
-          # The TLD this network's registry holds, which `DeclareRelease` verifies.
+          # The TLD this network's registry holds, which the deployment check reads.
           DOTNS_TLD: paseo
-          # Manifest label of the proxy a rollback label names; empty for every other step.
-          ROLLBACK_PROXY: ${{ steps.step.outputs.rollback_proxy }}
         run: |
           set -euo pipefail
           echo "::add-mask::$ACCOUNT_PASSWORD"
           ./scripts/deploy/upgrade.sh
 
-      # The broadcast record and the manifest are the two things a step changes on disk. The
-      # manifest cannot be pushed back from here: the branch requires signed commits, which a
-      # runner cannot produce, so a manifest a step writes is committed by the operator from the
-      # artifact. Everything else leaves the workspace unchanged.
-      - name: Keep the broadcast record
+      - name: Verify ${{ steps.step.outputs.plan }} on chain
+        if: steps.step.outputs.mode == 'verify'
+        env:
+          PLAN: ${{ steps.step.outputs.plan }}
+          DOTNS_TLD: paseo
+          # The deployment check loads every artefact it compares into memory, and memory
+          # expansion gas is quadratic, so it needs more than the limit foundry.toml gives the
+          # unit tests.
+          FOUNDRY_GAS_LIMIT: "1000000000000"
+          FOUNDRY_BLOCK_GAS_LIMIT: "1000000000000"
+        run: |
+          set -euo pipefail
+          forge script scripts/deploy/VerifyRootUpgrade.s.sol:VerifyRootUpgrade \
+            --rpc-url http://127.0.0.1:8545 -vvv
+
+      # Runtime calls, sent to a node directly. The batch is dry-run as Root and never submitted.
+      - name: Build the call for Root
+        if: steps.step.outputs.mode != 'verify'
+        env:
+          MODE: ${{ steps.step.outputs.mode }}
+          PLAN_FILE: ${{ steps.step.outputs.plan_file }}
+        run: |
+          set -euo pipefail
+          if [ "$MODE" = "rollback" ]; then
+            bun scripts/js/root-call.mjs "$PLAN_FILE" --rollback --out root-call.md
+          else
+            bun scripts/js/root-call.mjs "$PLAN_FILE" --out root-call.md
+          fi
+
+      # The broadcast record and the plan are what a step writes to disk. Neither can be pushed
+      # back from here: the branch requires signed commits, which a runner cannot produce, so the
+      # operator commits the plan from the artifact. Everything else leaves the workspace
+      # unchanged.
+      - name: Keep the broadcast record and the plan
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.step.outputs.script }}-${{ github.run_id }}
+          name: ${{ steps.step.outputs.mode }}-${{ steps.step.outputs.plan }}-${{ github.run_id }}
           path: |
             broadcast/
-            deployments/
+            root-calls/
+            root-call.md
           if-no-files-found: ignore
           retention-days: 90
 
@@ -168,12 +218,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RESULT: ${{ job.status }}
-          SCRIPT: ${{ steps.step.outputs.script }}
           PR: ${{ github.event.pull_request.number }}
           LABEL: ${{ github.event.label.name }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" \
-            --body "**${SCRIPT}**: ${RESULT}. [Run](${RUN_URL}). Broadcast record and manifest attached as artifacts. Re-add \`${LABEL}\` to retry."
+          {
+            echo "**${LABEL#run:}**: ${RESULT}. [Run](${RUN_URL}). The broadcast record and the plan are attached as artifacts. Re-add \`${LABEL}\` to retry."
+            if [ -f root-call.md ]; then
+              echo
+              cat root-call.md
+            fi
+          } > comment.md
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file comment.md
           gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label "$LABEL"

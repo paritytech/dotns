@@ -544,10 +544,16 @@ never merged to `master`, so no release tag describes what they run exactly:
   `DotnsRegistrar`, and for `StoreFactory`, which embeds `UserStore`'s creation code. Compare a
   codehash on this network with the chain or with a build of this branch.
 - `protocolVersion()` names the release the deployment tracks. `verify --tag` compares each
-  declared codehash with the code executing on chain, and `DeclareRelease` reads the codehashes
-  it declares from the chain, so every key verifies. A drifting key is a real finding.
+  declared codehash with the code executing on chain, and a step reads the codehashes it
+  plans to declare from the chain, so every key verifies. A drifting key is a real finding.
 
-Before broadcasting, re-run `scripts/shell/verify-snapshots.sh` against the network. It compares
+No account owns these contracts: `owner()` is the zero address on every proxy. Every upgrade is a Root
+call, and so is every governance function while no maintainer account is set. The sudo key
+dispatches Root calls on this network. An upgrade
+step plans that call, and `scripts/js/root-call.mjs` builds and dry-runs it: see `CONTRIBUTING.md`
+(Upgrade-PR workflow).
+
+Before a step deploys, re-run `scripts/shell/verify-snapshots.sh` against the network. It compares
 every snapshot with the implementation actually deployed, which is the only check that catches a
 snapshot describing code that stopped running months ago.
 
