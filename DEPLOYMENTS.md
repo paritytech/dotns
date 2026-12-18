@@ -500,7 +500,7 @@ The deployment manifest for a network is the only place in this repository that 
 deployments/<network>/<chain-id>.json
 ```
 
-Every network deployed through the shared CREATE3 factory lands on the same address set, so those manifests agree with each other; a chain deployed through a different factory has its own set, and a chain id alone does not identify one, since several networks report the same id. The Paseo networks below share one set and differ only in TLD. Polkadot Asset Hub was deployed through a different factory, so it has its own set.
+Every network deployed through the shared CREATE3 factory lands on the same address set, so those manifests agree with each other; a chain deployed through a different factory has its own set, and a chain id alone does not identify one, since several networks report the same id. The Paseo networks below share one set and differ in TLD and in one address: Paseo Asset Hub Next V2 is upgraded in place, so its `DotnsCostModelRegistry` is a later deployment at its own address, and its manifest keeps the replaced one as `DotnsCostModelRegistryLegacy`. Polkadot Asset Hub was deployed through a different factory, so it has its own set.
 
 | Network | TLD |
 | --- | --- |
