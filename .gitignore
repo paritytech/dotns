@@ -18,6 +18,7 @@ out
 deployments/**/.pendingSafeTransactions
 deployments/localhost
 broadcast/*
+root-call.md
 /bin/*
 .DS_Store
 

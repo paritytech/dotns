@@ -544,8 +544,9 @@ never merged to `master`, so no release tag describes what they run exactly:
   `DotnsRegistrar`, and for `StoreFactory`, which embeds `UserStore`'s creation code. Compare a
   codehash on this network with the chain or with a build of this branch.
 - `protocolVersion()` names the release the deployment tracks. `verify --tag` compares each
-  declared codehash with the code executing on chain, and a step reads the codehashes it
-  plans to declare from the chain, so every key verifies. A drifting key is a real finding.
+  declared codehash with the code executing on chain. A step declares, for each key, the
+  codehash of the implementation its plan installs, and its verification compares that with
+  the chain after the dispatch, so every key verifies. A drifting key is a real finding.
 
 No account owns these contracts: `owner()` is the zero address on every proxy. Every upgrade is a Root
 call, and so is every governance function while no maintainer account is set. The sudo key

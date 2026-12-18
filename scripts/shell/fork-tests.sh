@@ -4,9 +4,9 @@ set -euo pipefail
 # Single-command fork-test runner. Brings up the local revive ETH-RPC adapter (or
 # reuses one already answering on the RPC url), waits for it to be healthy, does a
 # clean build, then runs the test/fork/** suite against it. Fork tests validate each
-# upgrade script against live Paseo Asset Hub state; see CONTRIBUTING.md (Upgrade-PR
-# workflow) and DEPLOYMENTS.md (Local ETH-RPC adapter). Between upgrade PRs test/fork
-# is empty and the suite runs zero tests, which is a pass.
+# upgrade step against live Paseo Asset Hub state; see CONTRIBUTING.md (Upgrade-PR
+# workflow) and DEPLOYMENTS.md (Local ETH-RPC adapter). Between campaigns the suite
+# holds the test of the Root upgrade path alone.
 #
 # Usage:
 #   bun run test:fork                 # default verbosity (-vvv)

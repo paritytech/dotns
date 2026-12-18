@@ -9,13 +9,14 @@ name: Paseo Upgrade Step
 # that can dispatch as Root. Three kinds of label drive it, where <Step> is a script under
 # scripts/deploy:
 #
-#   run:<Step>          Deploys the step's implementations, writes its plan to
-#                       root-calls/paseo-assethub/<Step>.json, dry-runs the plan as Root against
-#                       the live chain and comments the call for Root.
-#   run:Verify<Step>    Checks, after Root dispatched the call, that the chain holds what the
-#                       committed plan describes.
-#   run:Rollback<Step>  Comments the call that returns every proxy the committed plan upgrades
-#                       to the implementation it ran before.
+#   run:<Step>           Deploys the step's implementations, writes its plan to
+#                        root-calls/paseo-assethub/<Step>.json, dry-runs the plan and its
+#                        rollback as Root against the live chain and comments the call for Root.
+#   run:verify:<Step>    Checks, after Root dispatched the call, that the chain holds what the
+#                        committed plan describes.
+#   run:rollback:<Step>  Comments the call that undoes the committed plan: every proxy and beacon
+#                        back on the implementation it served before, and the declarations
+#                        restored.
 #
 # Why labels on a PR, of all things. A dispatchable workflow only registers from the default
 # branch, and nothing that can broadcast against a live network is going on master. A
@@ -27,8 +28,13 @@ name: Paseo Upgrade Step
 # The gate is the `testnet-upgrades` environment: every run pauses until a required reviewer
 # approves it, whoever added the label. The label is the request; the approval is the decision.
 # Labels are also how retries work: the job removes its label when it finishes, so re-adding it
-# re-runs the step. A step that is run twice uses the implementations its earlier run deployed
-# and writes the same plan.
+# re-runs the step.
+#
+# The plan is the record of a step, and a runner cannot commit it: the operator commits it from
+# the run's artifact before Root dispatches. A step that runs again with its plan committed uses
+# the implementations that plan records and writes the same plan. A step that runs again without
+# it deploys new implementations and comments a different call, so the call Root dispatches must
+# be the one built from the committed plan.
 #
 # Key handling. A `run:<Step>` label signs its deployments with `DOTNS_ADMIN_KEY` from the
 # `testnet-upgrades` environment. The key pays for deployments and holds no role on the
@@ -69,8 +75,8 @@ jobs:
           set -euo pipefail
           NAME="${LABEL#run:}"
           case "$NAME" in
-            Verify*) MODE="verify"; PLAN="${NAME#Verify}" ;;
-            Rollback*) MODE="rollback"; PLAN="${NAME#Rollback}" ;;
+            verify:*) MODE="verify"; PLAN="${NAME#verify:}" ;;
+            rollback:*) MODE="rollback"; PLAN="${NAME#rollback:}" ;;
             *) MODE="plan"; PLAN="$NAME" ;;
           esac
           # Each step names the contracts it upgrades, whose snapshots are checked against the
@@ -180,10 +186,11 @@ jobs:
           FOUNDRY_BLOCK_GAS_LIMIT: "1000000000000"
         run: |
           set -euo pipefail
-          forge script scripts/deploy/VerifyRootUpgrade.s.sol:VerifyRootUpgrade \
+          forge script "scripts/deploy/${PLAN}.s.sol:${PLAN}" --sig "verify()" \
             --rpc-url http://127.0.0.1:8545 -vvv
 
       # Runtime calls, sent to a node directly. The batch is dry-run as Root and never submitted.
+      # It waits for the implementations the step just deployed to be finalized.
       - name: Build the call for Root
         if: steps.step.outputs.mode != 'verify'
         env:
@@ -223,11 +230,15 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          # A comment holds 65536 characters, and a large plan's call data passes that.
           {
             echo "**${LABEL#run:}**: ${RESULT}. [Run](${RUN_URL}). The broadcast record and the plan are attached as artifacts. Re-add \`${LABEL}\` to retry."
-            if [ -f root-call.md ]; then
+            if [ -f root-call.md ] && [ "$(wc -c < root-call.md)" -le 60000 ]; then
               echo
               cat root-call.md
+            elif [ -f root-call.md ]; then
+              echo
+              echo "The call for Root is too long for a comment. It is \`root-call.md\` in the run's artifact."
             fi
           } > comment.md
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file comment.md
