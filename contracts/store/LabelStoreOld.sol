@@ -5,9 +5,10 @@ pragma solidity ^0.8.34;
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 
 import {IDotnsStore} from "./IDotnsStore.sol";
-import {ILabelStoreOld} from "./ILabelStoreOld.sol";
-import {IDotnsProtocolRegistryOld} from "../registry/IDotnsProtocolRegistryOld.sol";
-import {StoreAuthOld} from "../utils/StoreAuthOld.sol";
+import {ILabelStore} from "./ILabelStore.sol";
+import {IDotnsProtocolRegistry} from "../registry/IDotnsProtocolRegistry.sol";
+import {StoreAuth} from "../utils/StoreAuth.sol";
+import {DotnsConstants} from "../utils/DotnsConstants.sol";
 
 /// @title LabelStore
 /// @notice Permanent per-user dotNS label store.
@@ -24,7 +25,7 @@ import {StoreAuthOld} from "../utils/StoreAuthOld.sol";
 ///      `keccak256("eip1967.proxy.beacon") - 1`, which is non-sequential and cannot collide
 ///      with this contract's sequential storage slots.
 /// @custom:security-contact admin@parity.io
-contract LabelStoreOld is Initializable, ILabelStoreOld {
+contract LabelStoreOld is Initializable, ILabelStore {
     /// @dev Permanent user this store belongs to. Set in `initialize`.
     address private _owner;
 
@@ -58,7 +59,7 @@ contract LabelStoreOld is Initializable, ILabelStoreOld {
         _disableInitializers();
     }
 
-    /// @inheritdoc ILabelStoreOld
+    /// @inheritdoc ILabelStore
     function initialize(address user_, address protocolRegistry_) external override initializer {
         require(user_ != address(0), InvalidUser(user_));
         require(protocolRegistry_ != address(0), InvalidProtocolRegistry(protocolRegistry_));
@@ -66,7 +67,7 @@ contract LabelStoreOld is Initializable, ILabelStoreOld {
         _protocolRegistry = protocolRegistry_;
     }
 
-    /// @inheritdoc ILabelStoreOld
+    /// @inheritdoc ILabelStore
     function storeLabel(
         bytes32 labelhash,
         string calldata label
@@ -93,42 +94,42 @@ contract LabelStoreOld is Initializable, ILabelStoreOld {
         return _owner;
     }
 
-    /// @inheritdoc ILabelStoreOld
+    /// @inheritdoc ILabelStore
     function protocolRegistry() external view override returns (address protocolRegistry_) {
         return _protocolRegistry;
     }
 
-    /// @inheritdoc ILabelStoreOld
+    /// @inheritdoc ILabelStore
     function hasLabel(bytes32 labelhash) external view override returns (bool exists) {
         return _labelIndex[labelhash] != 0;
     }
 
-    /// @inheritdoc ILabelStoreOld
+    /// @inheritdoc ILabelStore
     function isLocked(bytes32 labelhash) external view override returns (bool locked) {
         return _labelIndex[labelhash] != 0;
     }
 
-    /// @inheritdoc ILabelStoreOld
+    /// @inheritdoc ILabelStore
     function getLabel(bytes32 labelhash) external view override returns (string memory label) {
         return _labels[labelhash];
     }
 
-    /// @inheritdoc ILabelStoreOld
+    /// @inheritdoc ILabelStore
     function getLabelCount() external view override returns (uint256 count) {
         return _labelList.length;
     }
 
-    /// @inheritdoc ILabelStoreOld
+    /// @inheritdoc ILabelStore
     function getLabelAt(uint256 index) external view override returns (string memory label) {
         return _labels[_labelList[index]];
     }
 
-    /// @inheritdoc ILabelStoreOld
+    /// @inheritdoc ILabelStore
     function getLabelhashAt(uint256 index) external view override returns (bytes32 labelhash) {
         return _labelList[index];
     }
 
-    /// @inheritdoc ILabelStoreOld
+    /// @inheritdoc ILabelStore
     function getLabels(
         uint256 offset,
         uint256 limit
@@ -142,6 +143,7 @@ contract LabelStoreOld is Initializable, ILabelStoreOld {
         if (offset >= total) return new string[](0);
 
         uint256 available = total - offset;
+        if (limit > DotnsConstants.MAX_PAGE_SIZE) limit = DotnsConstants.MAX_PAGE_SIZE;
         uint256 count = limit < available ? limit : available;
 
         labels = new string[](count);
@@ -150,7 +152,7 @@ contract LabelStoreOld is Initializable, ILabelStoreOld {
         }
     }
 
-    /// @inheritdoc ILabelStoreOld
+    /// @inheritdoc ILabelStore
     function getLabelhashes(
         uint256 offset,
         uint256 limit
@@ -164,6 +166,7 @@ contract LabelStoreOld is Initializable, ILabelStoreOld {
         if (offset >= total) return new bytes32[](0);
 
         uint256 available = total - offset;
+        if (limit > DotnsConstants.MAX_PAGE_SIZE) limit = DotnsConstants.MAX_PAGE_SIZE;
         uint256 count = limit < available ? limit : available;
 
         labelhashes = new bytes32[](count);
@@ -180,13 +183,11 @@ contract LabelStoreOld is Initializable, ILabelStoreOld {
     ///      registry.
     /// @return versionString Declared release as bare semver, empty when never declared.
     function version() external view virtual returns (string memory versionString) {
-        versionString = IDotnsProtocolRegistryOld(_protocolRegistry).protocolVersion();
+        versionString = IDotnsProtocolRegistry(_protocolRegistry).protocolVersion();
     }
 
     /// @notice Internal authorisation check deferred from the `onlyAuthorisedProtocol` modifier.
     function _onlyAuthorisedProtocol() internal view {
-        require(
-            StoreAuthOld.isStoreWriter(_protocolRegistry, msg.sender), NotAuthorised(msg.sender)
-        );
+        require(StoreAuth.isStoreWriter(_protocolRegistry, msg.sender), NotAuthorised(msg.sender));
     }
 }

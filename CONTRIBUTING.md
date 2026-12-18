@@ -270,11 +270,22 @@ The `Old.sol` convention has a fixed shape. For a contract `Foo.sol` declaring `
 
 Where `master` has moved on since the deployed build, the snapshot set is larger than the contracts being upgraded. A snapshot that imports the current tree stops reproducing the deployed bytecode, and one that imports a snapshot hands a renamed type to a signature expecting the current one. The set has to be closed over both: everything reachable that changed, plus everything that reaches one of those. Unchanged interfaces and libraries stay shared and unrenamed.
 
-### The upgrade script
+### The upgrade step
 
-Each upgraded proxy has one `Upgrade<Name>.s.sol` under `scripts/deploy/`, paired with its fork test. The script resolves the target proxy from the on-disk manifest, runs the layout diff against the `Old.sol` snapshot, and swaps the implementation through `Upgrades.upgradeProxy`. A beacon-backed store rotates its shared beacon through the factory's upgrade entrypoint after `Upgrades.validateUpgrade`, rather than a per-proxy call. The `referenceContract` is always supplied, so the layout diff is mandatory and fails closed; there is no environment switch that turns it off.
+On Paseo Asset Hub Next every governance function accepts Root alone: `owner()` is the zero address on every proxy, so no key can upgrade one. An upgrade is a step: a script under `scripts/deploy/` that extends `RootUpgrade`, paired with its fork test. A step names itself in `stepName()` and builds its plan in `_plan()` from these:
 
-The script asserts the broadcaster owns the proxy, or for a beacon the factory that owns it, before the swap, so a wrong signer fails fast with a clear message rather than reverting inside the upgrade call. It passes no initialiser data unless the new implementation adds storage that needs seeding.
+| Function | What it plans |
+| --- | --- |
+| `_planProxyUpgrade` | The layout diff against the `Old.sol` snapshot, the deployment of the new implementation, and the `upgradeToAndCall` Root makes on the proxy. |
+| `_planBeaconUpgrade` | The same for one store beacon of a store factory, through the factory's upgrade entrypoint. Factories that need the same store share one implementation. |
+| `_planDeclarations` | The codehash of every key whose code the plan changes, then the release. It comes after the upgrades, so one Root call swaps the code and declares it. |
+| `_planCall` | Any other call for Root. `_planUndo` records the call that undoes it, and the step overrides `_requireStep` to check what it sets. |
+
+The `referenceContract` is always supplied, so the layout diff is mandatory and fails closed; there is no environment switch that turns it off. A step passes no initialiser data unless the new implementation adds storage that needs seeding.
+
+Before the plan is written, the step applies it to the simulated state with Root as the caller and checks the result: every proxy and beacon on its planned implementation, and a deployment that verifies. It then applies the rollback and checks that the implementations and the declarations are back. This simulation runs on forge's EVM and answers Root to every frame. The dry run in the next section runs on the chain itself, and it is the check that decides.
+
+The plan is `root-calls/<network>/<Step>.json`. It holds the ordered calls for Root, the calls that undo them, and for each upgrade the implementation served before and after, with the codehash of the new one. Commit it to the branch before Root dispatches: the verification and a rollback read it, and it is what makes a second run reuse the implementations of the first. A run without the committed plan deploys new implementations and writes a different plan. Once the plan is dispatched it is a record: a run that finds nothing left to do keeps the file, and a run that would replace it reverts, so further changes go in a new step.
 
 ### Fork tests
 
@@ -284,7 +295,7 @@ Each fork test forks live Asset Hub state, seeds or reads real on-chain state th
 
 CI wires this in automatically, so an upgrade PR adds fork tests without touching any workflow. The `push_checking` workflow detects `test/fork/**`: when fork tests are present it brings up the ETH-RPC adapter and runs them on a dedicated job that reports an `Upgrade Fork Tests` row in the CI summary; when the directory is empty that job is skipped and no adapter starts. Locally, run the same suite with `bun run test:fork`.
 
-On a `dev/` upgrade branch the shared base contracts stay in `test/fork/` between campaigns, so the job runs on every pull request there and passes with no tests until a campaign adds its own.
+On a `dev/` upgrade branch the shared base contracts stay in `test/fork/` between campaigns, together with `RootUpgradePath.t.sol`, so the job runs on every pull request there. That test runs the Root upgrade path on live state. It plans the upgrade of two proxies and of the two store beacons to a second copy of the code they already serve, applies the plans as Root, and checks the deployment, the rollback, the reuse of a committed plan and the verification.
 
 While a fork test is in flight, skip it with:
 
@@ -292,15 +303,25 @@ While a fork test is in flight, skip it with:
 forge test --no-match-path 'test/fork/**'
 ```
 
-### Broadcasting the upgrade
+### Dispatching the upgrade as Root
 
-Broadcast one upgrade at a time with `scripts/deploy/upgrade.sh`, which lives on the network's `dev/` upgrade branch with the rest of its tooling:
+A step has five actions, in this order. The tooling lives on the network's `dev/` upgrade branch.
 
-```bash
-SCRIPT=<UpgradeScript> ACCOUNT_NAME=<keystore> RPC_URL=<network> ./scripts/deploy/upgrade.sh
-```
+| # | Who | Action | Command |
+| --- | --- | --- | --- |
+| 1 | Any funded account | Deploy the implementations and write the plan | `SCRIPT=<Step> ACCOUNT_NAME=<keystore> RPC_URL=<network> ./scripts/deploy/upgrade.sh` |
+| 2 | Operator | Commit the plan | `git add root-calls/<network>/<Step>.json` |
+| 3 | Anyone | Build the call for Root and dry-run it against the live chain | `bun scripts/js/root-call.mjs root-calls/<network>/<Step>.json` |
+| 4 | Root | Dispatch the printed call | On Paseo Asset Hub Next, the sudo key sends the `Sudo.sudo` call |
+| 5 | Anyone | Check the chain holds what the plan describes | `forge script scripts/deploy/<Step>.s.sol:<Step> --sig "verify()" --rpc-url <network>` |
 
-It resolves the deployer account and reuses the shared forge flags (`--legacy`, `--slow`, and the gas limit matching the block gas limit), so an upgrade broadcast cannot drift from the deploy pipeline. The simulation is never skipped.
+`upgrade.sh` resolves the deployer account and reuses the shared forge flags (`--legacy`, `--slow`, and the gas limit matching the block gas limit), so a deployment cannot drift from the deploy pipeline. The simulation is never skipped. The deployer pays for the deployments and needs no role on the contracts.
+
+`root-call.mjs` first reads the chain at the finalized head. Every implementation the plan names must hold the code the plan was built from, and it waits for implementations that were just deployed to be finalized. Every proxy and beacon must serve the implementation the plan starts from. It then wraps every planned call in a `Revive.call`, puts them in one `Utility.batch_all`, sizes each weight limit from a dry run, and dry-runs the finished batch as Root. It dry-runs the rollback after the batch as well, so the rollback is proven in the code the plan installs before anything is dispatched. It prints the batch and the same batch in `Sudo.sudo`, and it fails when a check does not hold, a call reverts under Root, or the batch exceeds one extrinsic. A plan that does not fit one extrinsic is split into several steps, dispatched in order. Nothing changes on chain until Root dispatches, and the dry run describes the state it ran against, so build the call again right before it is dispatched.
+
+`root-call.mjs <plan> --rollback` builds the batch of the plan's rollback calls, in the reverse of the plan's order: every proxy and beacon back on the implementation it served before, and the declared codehashes and release restored. It requires the plan to be dispatched. Storage that a call planned with `_planCall` wrote stays unless the step recorded an undo for it.
+
+The `Paseo Upgrade Step` workflow runs the same actions from labels on the review pull request, each behind the `testnet-upgrades` approval: `run:<Step>` for actions 1 and 3, `run:verify:<Step>` for action 5, and `run:rollback:<Step>` for the rollback call. Each comments its outcome on the pull request. The plan of a `run:<Step>` run is in the run's artifact: commit it, and hand Root the call built from the committed plan.
 
 ### Limits the simulator cannot see
 

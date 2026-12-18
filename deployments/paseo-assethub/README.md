@@ -30,6 +30,14 @@ the short version is that `DotnsRegistrarController` carries a retained storage 
 its branch build is deployable, and `verify --tag` still verifies every key against the
 codehashes `DeclareRelease` read from the chain. A drifting key is a real finding.
 
-Before broadcasting anything against this network, run `scripts/shell/verify-snapshots.sh`
+## Governance is Root
+
+No account owns these contracts: `owner()` is the zero address on every proxy, so every upgrade
+is a Root call, and so is every governance function while no maintainer account is set. The
+sudo key dispatches Root calls on this network.
+`CONTRIBUTING.md` (Upgrade-PR workflow) describes how an upgrade step plans that call and how
+`scripts/js/root-call.mjs` builds it.
+
+Before deploying anything for this network, run `scripts/shell/verify-snapshots.sh`
 against it. It is the only check that catches a snapshot describing an implementation that was
 replaced in place and stopped running months ago.

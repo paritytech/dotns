@@ -4,18 +4,16 @@ pragma solidity ^0.8.34;
 
 import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import {
-    OwnableUpgradeable
-} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {ProtocolOwnedUpgradeable} from "../utils/ProtocolOwnedUpgradeable.sol";
 import {
     ERC165Upgradeable
 } from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
 import {IDotnsReverseResolver} from "./IDotnsReverseResolver.sol";
-import {IDotnsProtocolRegistryOld} from "../registry/IDotnsProtocolRegistryOld.sol";
-import {IDotnsRegistryOld} from "../registry/IDotnsRegistryOld.sol";
-import {DotnsConstantsOld} from "../utils/DotnsConstantsOld.sol";
+import {IDotnsProtocolRegistry} from "../registry/IDotnsProtocolRegistry.sol";
+import {IDotnsRegistry} from "../registry/IDotnsRegistry.sol";
+import {DotnsConstants} from "../utils/DotnsConstants.sol";
 import {LabelUtils} from "../utils/LabelUtils.sol";
-import {SubnodeUtilsOld} from "../utils/SubnodeUtilsOld.sol";
+import {SubnodeUtils} from "../utils/SubnodeUtils.sol";
 import {StringUtils} from "../utils/StringUtils.sol";
 
 /// @title dotNS Reverse Resolver
@@ -28,7 +26,7 @@ import {StringUtils} from "../utils/StringUtils.sol";
 contract DotnsReverseResolverOld is
     Initializable,
     UUPSUpgradeable,
-    OwnableUpgradeable,
+    ProtocolOwnedUpgradeable,
     ERC165Upgradeable,
     IDotnsReverseResolver
 {
@@ -37,7 +35,7 @@ contract DotnsReverseResolverOld is
     mapping(address owner => string name) private reverseNames;
 
     /// @notice Protocol-level address registry for all dotNS contracts.
-    IDotnsProtocolRegistryOld public protocolRegistry;
+    IDotnsProtocolRegistry public protocolRegistry;
 
     /// @dev Reserved storage space to allow for layout changes in the future.
     // forge-lint: disable-next-line(mixed-case-variable)
@@ -59,17 +57,10 @@ contract DotnsReverseResolverOld is
     ///      @custom:reverts InvalidInitialization. Emits @custom:emits OwnershipTransferred when
     ///      `msg.sender` is recorded as the initial owner and @custom:emits Initialized once
     ///      setup completes.
-    /// @param initialOwner Address that owns the contract once initialised.
     /// @param registry Protocol-level address registry used to resolve sibling contracts.
-    function initialize(
-        address initialOwner,
-        IDotnsProtocolRegistryOld registry
-    )
-        external
-        initializer
-    {
-        __Ownable_init(initialOwner);
+    function initialize(IDotnsProtocolRegistry registry) external initializer {
         __ERC165_init();
+        _requireProtocolRegistry(address(registry));
         protocolRegistry = registry;
     }
 
@@ -113,14 +104,14 @@ contract DotnsReverseResolverOld is
     function _nodeOf(string memory label) internal view returns (bytes32 node) {
         bytes32 tldNode = protocolRegistry.tldNode();
         if (StringUtils.isDeviceLabelMemory(label)) {
-            return SubnodeUtilsOld.deviceSubnodeOf(tldNode, label);
+            return SubnodeUtils.deviceSubnodeOf(tldNode, label);
         }
         node = LabelUtils.namehashUnder(tldNode, LabelUtils.labelhashMemory(label));
     }
 
     /// @notice Resolves the registry via the protocol registry.
-    function _registry() internal view returns (IDotnsRegistryOld) {
-        return IDotnsRegistryOld(protocolRegistry.get(DotnsConstantsOld.REGISTRY));
+    function _registry() internal view returns (IDotnsRegistry) {
+        return IDotnsRegistry(protocolRegistry.get(DotnsConstants.REGISTRY));
     }
 
     /// @inheritdoc ERC165Upgradeable
@@ -136,8 +127,8 @@ contract DotnsReverseResolverOld is
 
     /// @notice Internal check enforcing registrar-only access.
     function _onlyRegistrar() internal view {
-        address controller = protocolRegistry.get(DotnsConstantsOld.CONTROLLER);
-        address registrar = protocolRegistry.get(DotnsConstantsOld.REGISTRAR);
+        address controller = protocolRegistry.get(DotnsConstants.CONTROLLER);
+        address registrar = protocolRegistry.get(DotnsConstants.REGISTRAR);
         require(
             msg.sender == controller || msg.sender == registrar, NotRegistrarController(msg.sender)
         );
@@ -153,6 +144,12 @@ contract DotnsReverseResolverOld is
     function version() external view virtual returns (string memory versionString) {
         versionString = protocolRegistry.protocolVersion();
     }
+
+    /// @inheritdoc ProtocolOwnedUpgradeable
+    function _protocolRegistryAddress() internal view override returns (address registry) {
+        return address(protocolRegistry);
+    }
+
     /// @inheritdoc UUPSUpgradeable
-    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+    function _authorizeUpgrade(address newImplementation) internal override onlyRootOrOwner {}
 }

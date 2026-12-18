@@ -2,9 +2,6 @@
 pragma solidity ^0.8.34;
 
 import {Test} from "forge-std/Test.sol";
-import {
-    OwnableUpgradeable
-} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 
 import {DotnsConstants} from "../../contracts/utils/DotnsConstants.sol";
 import {ISystem} from "../../contracts/external/revive/ISystem.sol";
@@ -12,7 +9,7 @@ import {ISystem} from "../../contracts/external/revive/ISystem.sol";
 /// @title BaseUpgradeFork
 /// @notice Shared setup for the fork tests that pair with the upgrade scripts: forks the live
 ///         network through the ETH-RPC adapter, resolves the deployed addresses from the manifest,
-///         and hands subclasses the owner they need to impersonate.
+///         and applies a step's planned calls as Root.
 /// @dev Every fork test in this directory upgrades a proxy that real users have state in, so what
 ///      they assert is that the state is still there and still works afterwards, read through the
 ///      upgraded implementation. Fixtures are deliberately absent: seeding a contract to prove the
@@ -63,11 +60,22 @@ abstract contract BaseUpgradeFork is Test {
         require(addr.code.length != 0, string.concat("fork: no code at ", label));
     }
 
-    /// @notice The owner of `proxy`, which every upgrade script requires as its broadcaster.
-    /// @param proxy Proxy whose owner is needed.
-    /// @return owner The account `_authorizeUpgrade` will accept.
-    function _ownerOf(address proxy) internal view returns (address owner) {
-        owner = OwnableUpgradeable(proxy).owner();
+    /// @notice Makes the planned calls of a step in order, with Root as the caller.
+    /// @dev The same `(dest, data)` pairs Root dispatches as `Revive.call`s on the live network.
+    ///      A call that reverts fails the test with its own revert data. Root stays mocked for
+    ///      the rest of the test.
+    /// @param dest Contract each call targets.
+    /// @param data Calldata of each call.
+    function _applyAsRoot(address[] memory dest, bytes[] memory data) internal {
+        _mockRootOrigin();
+        for (uint256 i; i < dest.length; ++i) {
+            (bool ok, bytes memory returned) = dest[i].call(data[i]);
+            if (!ok) {
+                assembly ("memory-safe") {
+                    revert(add(returned, 0x20), mload(returned))
+                }
+            }
+        }
     }
 
     /// @notice Makes `ISystem.callerIsRoot` answer true for the rest of the test.

@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Broadcasts a single in-place upgrade script against the resolved deployer
-# account. It reuses the shared forge flags from _account.sh (legacy, slow, and
-# the gas limit matching the block gas limit) so an upgrade broadcast cannot
-# drift from the deploy pipeline. The upgrade script resolves its target proxy
-# from the on-disk manifest and runs the OpenZeppelin layout diff before the
-# swap; the simulation is never skipped.
+# Runs a single step of an in-place upgrade against the resolved deployer account. A step
+# deploys the implementations it needs and writes the calls Root has to make to
+# root-calls/<network>/<Step>.json. It reuses the shared forge flags from _account.sh (legacy,
+# slow, and the gas limit matching the block gas limit) so a deployment cannot drift from the
+# deploy pipeline. The step resolves its target proxies from the on-disk manifest and runs the
+# OpenZeppelin layout diff before it deploys; the simulation is never skipped.
+#
+# The deployer account pays for the deployments and needs no role on the contracts.
+# `scripts/js/root-call.mjs` turns the plan into the call for Root.
 #
 # Usage:
-#   SCRIPT=<UpgradeScript> ACCOUNT_NAME=<keystore> RPC_URL=<network> ./scripts/deploy/upgrade.sh
+#   SCRIPT=<Step> ACCOUNT_NAME=<keystore> RPC_URL=<network> ./scripts/deploy/upgrade.sh
 #
-#   SCRIPT              Name of an upgrade script in scripts/deploy, without the .s.sol suffix.
+#   SCRIPT              Name of a step in scripts/deploy, without the .s.sol suffix.
 #   ACCOUNT_NAME        Foundry keystore account, passed to forge as --account.
 #   RPC_URL             Network RPC alias or URL, same meaning as the deploy runner.
 #   DEPLOYMENT_NETWORK  Optional manifest subdirectory override, same meaning as
@@ -20,7 +23,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
-SCRIPT="${SCRIPT:?set SCRIPT to the name of an upgrade script in scripts/deploy}"
+SCRIPT="${SCRIPT:?set SCRIPT to the name of a step in scripts/deploy}"
 UPGRADE_SCRIPT_GAS_LIMIT=1000000000000
 
 # shellcheck source=scripts/deploy/_account.sh
